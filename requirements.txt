@@ -1,0 +1,5 @@
+flask
+requests
+python-dotenv
+rfc8785
+qrcode[pil]
