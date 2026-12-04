@@ -1,1 +1,44 @@
-<!-- result.html -->
+{% extends "base.html" %}
+{% block title %}{{ 'Diploma' if mode == 'issued' else 'Verification result' }}{% endblock %}
+{% block content %}
+
+{% if mode == 'issued' %}
+  <h1>Diploma {% if entry.revoked %}<span class="badge revoked">revoked</span>{% else %}<span class="badge valid">registered</span>{% endif %}</h1>
+  <div class="split">
+    <div class="card">
+      {% include "_payload.html" %}
+      <p class="meta">TAR id: <code>{{ tar_id }}</code></p>
+      {% if entry.revoked %}<p class="meta">Revoked at {{ entry.revoked_at }}</p>{% endif %}
+      <div class="actions">
+        <a class="button secondary" href="{{ url_for('diploma_json', tar_id=tar_id) }}">Download diploma JSON</a>
+        {% if not entry.revoked %}
+        <form method="post" action="{{ url_for('revoke', tar_id=tar_id) }}"
+              onsubmit="return confirm('Revoke this diploma on-chain?');">
+          <button type="submit" class="danger">Revoke</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card qr">
+      <img src="{{ url_for('static', filename=qr) }}" alt="QR code for verification">
+      <p><a href="{{ verify_url }}">{{ verify_url }}</a></p>
+    </div>
+  </div>
+
+{% else %}
+  <h1>Verification result</h1>
+  <div class="verdict {{ status }}">
+    <strong>{{ {'valid': '✔ Valid', 'revoked': '⚠ Revoked', 'invalid': '✖ Invalid', 'error': '✖ Error'}[status] }}</strong>
+    <span>{{ message }}</span>
+  </div>
+  <div class="card">
+    {% include "_payload.html" %}
+    <dl class="hashes">
+      <dt>TAR id</dt><dd><code>{{ tar_id }}</code></dd>
+      <dt>Computed SHA-256</dt><dd><code>{{ local_hash }}</code></dd>
+      {% if onchain_hash is defined %}<dt>On-chain checksum</dt><dd><code>{{ onchain_hash or '—' }}</code></dd>{% endif %}
+    </dl>
+  </div>
+{% endif %}
+
+{% endblock %}

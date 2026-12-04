@@ -1,1 +1,20 @@
-<!-- verify.html -->
+{% extends "base.html" %}
+{% block title %}Verify diploma{% endblock %}
+{% block content %}
+<h1>Verify a diploma</h1>
+<p class="lead">Scan the diploma's QR code, or enter its TAR id and the diploma JSON the holder gave you.
+The app recomputes SHA-256(JCS(diploma)) and compares it with the checksum on the blockchain.</p>
+
+<form method="post" enctype="multipart/form-data" class="card">
+  <label>TAR id
+    <input type="text" name="tar_id" value="{{ tar_id }}" required>
+  </label>
+  <label>Diploma JSON file
+    <input type="file" name="file" accept="application/json,.json">
+  </label>
+  <label>…or paste the JSON
+    <textarea name="payload" rows="12" spellcheck="false">{{ payload }}</textarea>
+  </label>
+  <button type="submit">Verify</button>
+</form>
+{% endblock %}

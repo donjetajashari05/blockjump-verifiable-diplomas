@@ -1,1 +1,41 @@
-<!-- issue.html -->
+{% extends "base.html" %}
+{% block title %}Issue diploma{% endblock %}
+{% block content %}
+<h1>Issue a diploma</h1>
+<p class="lead">The diploma is canonicalised (JCS), hashed with SHA-256 and registered as a TAR on the blockchain.</p>
+
+<form method="post" class="card grid">
+  {% set fields = [
+    ('student_name', 'Student name', 'text'),
+    ('student_id', 'Student ID', 'text'),
+    ('degree', 'Degree', 'text'),
+    ('field_of_study', 'Field of study', 'text'),
+    ('institution', 'Institution', 'text'),
+    ('graduation_date', 'Graduation date', 'date'),
+    ('grade', 'Grade / GPA', 'text'),
+  ] %}
+  {% for name, label, type in fields %}
+    <label>{{ label }}
+      <input type="{{ type }}" name="{{ name }}" value="{{ form.get(name, '') }}" required>
+    </label>
+  {% endfor %}
+  <button type="submit">Register on-chain</button>
+</form>
+
+{% if diplomas %}
+<h2>Issued diplomas</h2>
+<table>
+  <thead><tr><th>Student</th><th>Degree</th><th>TAR id</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for tar_id, d in diplomas.items() %}
+    <tr>
+      <td>{{ d.payload.student_name }}</td>
+      <td>{{ d.payload.degree }}</td>
+      <td><a href="{{ url_for('diploma', tar_id=tar_id) }}"><code>{{ tar_id }}</code></a></td>
+      <td><span class="badge {{ 'revoked' if d.revoked else 'valid' }}">{{ 'revoked' if d.revoked else 'valid' }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

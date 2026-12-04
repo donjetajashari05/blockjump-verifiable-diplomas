@@ -1,0 +1,5 @@
+<dl class="payload">
+  {% for key, value in payload.items() %}
+    <dt>{{ key.replace('_', ' ') }}</dt><dd>{{ value }}</dd>
+  {% endfor %}
+</dl>

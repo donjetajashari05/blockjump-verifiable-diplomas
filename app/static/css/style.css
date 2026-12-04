@@ -1,1 +1,64 @@
-/* styles */
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #5d6676; --border: #dde1e7;
+  --accent: #2753c9; --ok: #1f7a4a; --ok-bg: #e5f4ec; --warn: #9a5b00; --warn-bg: #fdf1dc;
+  --bad: #b42318; --bad-bg: #fde8e6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 32px; background: var(--card); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; }
+nav a { margin-left: 20px; color: var(--muted); text-decoration: none; }
+nav a.active, nav a:hover { color: var(--accent); }
+main { max-width: 960px; margin: 32px auto; padding: 0 24px; }
+footer { text-align: center; color: var(--muted); font-size: 13px; padding: 32px; }
+h1 { font-size: 26px; margin: 0 0 8px; display: flex; align-items: center; gap: 12px; }
+h2 { font-size: 19px; margin-top: 36px; }
+.lead { color: var(--muted); margin-top: 0; }
+code { font: 13px ui-monospace, Consolas, monospace; word-break: break-all; }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; margin: 16px 0; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid button { grid-column: 1 / -1; justify-self: start; }
+.split { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+.split .card { margin: 0; }
+@media (max-width: 700px) { .grid, .split { grid-template-columns: 1fr; } }
+
+label { display: flex; flex-direction: column; gap: 6px; font-weight: 500; margin-bottom: 14px; }
+.grid label { margin: 0; }
+input, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+textarea { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+button, .button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+.button.secondary { background: #fff; color: var(--accent); }
+button.danger { background: var(--bad); border-color: var(--bad); }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.actions form { margin: 0; }
+
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+
+.badge { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.badge.valid { background: var(--ok-bg); color: var(--ok); }
+.badge.revoked { background: var(--warn-bg); color: var(--warn); }
+
+.flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; }
+.flash.success { background: var(--ok-bg); color: var(--ok); }
+.flash.error { background: var(--bad-bg); color: var(--bad); }
+
+.verdict { display: flex; flex-direction: column; gap: 4px; padding: 18px 22px; border-radius: 10px; border-left: 5px solid; }
+.verdict strong { font-size: 20px; }
+.verdict.valid { background: var(--ok-bg); color: var(--ok); }
+.verdict.revoked { background: var(--warn-bg); color: var(--warn); }
+.verdict.invalid, .verdict.error { background: var(--bad-bg); color: var(--bad); }
+
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; }
+dt { color: var(--muted); text-transform: capitalize; }
+dd { margin: 0; }
+dl.hashes { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+dl.hashes dt { text-transform: none; }
+.meta { color: var(--muted); font-size: 13px; margin: 12px 0 0; }
+.qr { text-align: center; }
+.qr img { width: 100%; max-width: 240px; }
+.qr p { font-size: 12px; word-break: break-all; }

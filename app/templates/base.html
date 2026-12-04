@@ -1,1 +1,27 @@
-<!-- base.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DiplomaCheck{% endblock %} · DiplomaCheck</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header>
+    <a class="brand" href="{{ url_for('index') }}">DiplomaCheck</a>
+    <nav>
+      <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Issue</a>
+      <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verify</a>
+    </nav>
+  </header>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, msg in messages %}
+        <div class="flash {{ category }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>Compellio Registry API · BlockJump Challenge 1 (Certifications)</footer>
+</body>
+</html>
