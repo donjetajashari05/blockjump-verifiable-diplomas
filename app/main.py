@@ -41,10 +41,16 @@ def save_store(store: dict) -> None:
     DATA_FILE.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def qr_path(tar_id: str) -> str:
+    # TAR ids contain ':' which Windows does not allow in file names
+    return f"qr/{tar_id.replace(':', '_')}.png"
+
+
 def make_qr(tar_id: str) -> str:
     QR_DIR.mkdir(parents=True, exist_ok=True)
-    qrcode.make(f"{APP_BASE_URL}/verify/{tar_id}").save(QR_DIR / f"{tar_id}.png")
-    return f"qr/{tar_id}.png"
+    path = qr_path(tar_id)
+    qrcode.make(f"{APP_BASE_URL}/verify/{tar_id}").save(APP_DIR / "static" / path)
+    return path
 
 
 # ---------- routes ----------
@@ -89,7 +95,7 @@ def issue():
 @app.route("/diploma/<tar_id>")
 def diploma(tar_id):
     entry = load_store().get(tar_id) or abort(404)
-    qr = f"qr/{tar_id}.png"
+    qr = qr_path(tar_id)
     if not (APP_DIR / "static" / qr).exists():
         qr = make_qr(tar_id)
     return render_template("diploma.html", tar_id=tar_id, entry=entry,
