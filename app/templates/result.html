@@ -1,69 +1,71 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Diploma' if mode == 'issued' else 'Verification result' }}{% endblock %}
+{% block title %}Rezultati i verifikimit{% endblock %}
 {% block content %}
+{% set titles = {'valid': '✔ Diploma është autentike', 'tampered': '✖ Diploma është ndryshuar',
+                 'revoked': '⚠ Diploma është anuluar', 'not_found': '✖ Diploma nuk u gjet',
+                 'error': '✖ Verifikimi nuk u krye'} %}
 
-{% if mode == 'issued' %}
-  <h1>Diploma {% if entry.revoked %}<span class="badge revoked">revoked</span>{% else %}<span class="badge valid">registered</span>{% endif %}</h1>
-  <div class="split">
-    <div class="card">
-      {% include "_payload.html" %}
-      <p class="meta">TAR id: <code>{{ tar_id }}</code></p>
-      {% if entry.revoked %}<p class="meta">Revoked at {{ entry.revoked_at }}</p>{% endif %}
-      <div class="actions">
-        <a class="button secondary" href="{{ url_for('diploma_json', tar_id=tar_id) }}">Download diploma JSON</a>
-        {% if not entry.revoked %}
-        <form method="post" action="{{ url_for('revoke', tar_id=tar_id) }}"
-              onsubmit="return confirm('Revoke this diploma on-chain?');">
-          <input type="text" name="reason" placeholder="Arsyeja e anulimit">
-          <button type="submit" class="danger">Revoke</button>
-        </form>
-        {% endif %}
-      </div>
-    </div>
-    <div class="card qr">
-      <img src="{{ url_for('static', filename=qr) }}" alt="QR code for verification">
-      <p><a href="{{ verify_url }}">{{ verify_url }}</a></p>
-    </div>
-  </div>
+{% if demo %}
+  <div class="flash info">Demonstrim: nota u ndryshua në {{ diploma.grade }}. Kështu duket një diplomë e falsifikuar.</div>
+{% endif %}
 
-{% else %}
-  <h1>Rezultati i verifikimit</h1>
-  <div class="verdict {{ status }}">
-    <strong>{{ {'valid': '✔ E vlefshme', 'tampered': '✖ E ndryshuar', 'revoked': '⚠ E anuluar',
-                'not_found': '✖ Nuk u gjet', 'error': '✖ Gabim'}[status] }}</strong>
-    <span>{{ message }}</span>
-    {% if status == 'revoked' %}<span>Arsyeja: {{ reason or '—' }} · Data: {{ revoked_at or '—' }}</span>{% endif %}
-  </div>
-  {% if diploma %}
+<div class="verdict {{ status }}">
+  <strong>{{ titles[status] }}</strong>
+  <span>{{ message }}</span>
+  {% if diploma and history %}
+    <span class="meta-line">{{ diploma.institution or '' }}{% if matched_version %} · versioni {{ matched_version }}{% endif %}
+      · {{ 'anuluar' if status == 'revoked' else 'nuk është anuluar' if status == 'valid' else 'nuk përputhet me blockchain-in' }}</span>
+  {% endif %}
+  {% if status == 'revoked' %}
+    <span class="meta-line">Arsyeja: {{ reason or '—' }} · Data: {{ revoked_at or '—' }}</span>
+  {% endif %}
+</div>
+
+{% if diploma %}
+<div class="split">
   <div class="card">
     {% set payload = diploma %}
     {% include "_payload.html" %}
+  </div>
+  <div class="card compare {{ 'match' if matched_version else 'mismatch' }}">
+    <h2>Krahasimi i hash-it</h2>
     <dl class="hashes">
-      <dt>TAR id</dt><dd><code>{{ tar_id }}</code></dd>
-      <dt>Hash-i i llogaritur</dt><dd><code>{{ local_hash }}</code></dd>
-      <dt>Në blockchain</dt><dd><code>{{ onchain_hash or '—' }}</code>
-        {% if matched_version %}(versioni {{ matched_version }}){% endif %}</dd>
+      <dt>I llogaritur</dt><dd><code>{{ local_hash }}</code></dd>
+      <dt>Në blockchain</dt><dd><code>{{ onchain_hash or '—' }}</code></dd>
     </dl>
+    <p class="compare-result">{{ '✔ Përputhen' if matched_version else '✖ Nuk përputhen' }}</p>
+    <p class="meta">TAR ID: <code>{{ tar_id }}</code></p>
   </div>
-  {% endif %}
-  {% if history %}
-  <div class="card">
-    <h2>Historia e versioneve</h2>
-    <table>
-      <thead><tr><th>Versioni</th><th>Statusi</th><th>Data e anulimit</th><th>Checksum</th></tr></thead>
-      <tbody>
-      {% for v in history %}
-        <tr>
-          <td>v{{ v.version }}</td>
-          <td><span class="badge {{ v.status }}">{{ v.status }}</span></td>
-          <td>{{ v.revokedAt or '—' }}</td>
-          <td><code>{{ v.checksum[:12] }}…</code></td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
+</div>
 {% endif %}
 
+{% if history %}
+<div class="card">
+  <h2>Historia e versioneve</h2>
+  <ol class="history">
+    {% for v in history %}
+      <li>
+        <strong>v{{ v.version }}</strong>
+        · {{ (v.date or '—')[:10] }}
+        · {{ 'Anuluar' if v.status == 'revoked' else 'Lëshuar' }}
+        {% if v.reason %}<span class="meta">({{ v.reason }})</span>{% endif %}
+        {% if v.version == matched_version %}<span class="badge valid">përputhet</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+  <p class="meta">Çdo anulim shtohet si version i ri; versionet e vjetra mbeten të lexueshme në blockchain.</p>
+</div>
+{% endif %}
+
+<div class="actions">
+  {% if tamper_payload %}
+  <form method="post" action="{{ url_for('verify_form') }}">
+    <input type="hidden" name="tar_id" value="{{ tar_id }}">
+    <input type="hidden" name="payload" value="{{ tamper_payload }}">
+    <input type="hidden" name="demo" value="1">
+    <button type="submit" class="secondary">Provo ta falsifikosh</button>
+  </form>
+  {% endif %}
+  <a class="button secondary" href="{{ url_for('verify_form', tar_id=tar_id) }}">Verifiko një diplomë tjetër</a>
+</div>
 {% endblock %}

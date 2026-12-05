@@ -62,3 +62,35 @@ dl.hashes dt { text-transform: none; }
 .qr { text-align: center; }
 .qr img { width: 100%; max-width: 240px; }
 .qr p { font-size: 12px; word-break: break-all; }
+
+/* --- verifier --- */
+button.secondary { background: #fff; color: var(--accent); }
+.flash.info { background: #e8eefc; color: var(--accent); }
+.hint h2 { margin-top: 0; font-size: 17px; }
+.hint p { margin: 0 0 10px; }
+details summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+details textarea { width: 100%; margin-bottom: 14px; }
+.verdict { margin-bottom: 16px; }
+.verdict .meta-line { font-size: 14px; opacity: .85; }
+.compare h2, .card > h2 { margin-top: 0; font-size: 17px; }
+.compare dl.hashes { margin-top: 0; padding-top: 0; border-top: 0; grid-template-columns: 1fr; gap: 2px; }
+.compare dl.hashes dd { margin-bottom: 10px; }
+.compare-result { font-weight: 700; margin: 4px 0 0; }
+.compare.match .compare-result { color: var(--ok); }
+.compare.mismatch .compare-result { color: var(--bad); }
+.history { margin: 0; padding-left: 20px; }
+.history li { margin-bottom: 6px; }
+.history .badge { margin-left: 6px; }
+
+/* phones: the employer opens the QR link on a phone */
+@media (max-width: 700px) {
+  header { padding: 12px 16px; }
+  main { margin: 16px auto; padding: 0 12px; }
+  h1 { font-size: 21px; }
+  .card { padding: 16px; }
+  dl { grid-template-columns: 1fr; gap: 0; }
+  dd { margin-bottom: 8px; }
+  table { display: block; overflow-x: auto; }
+  .actions, .actions form { flex-direction: column; align-items: stretch; }
+  button, .button { width: 100%; text-align: center; }
+}
