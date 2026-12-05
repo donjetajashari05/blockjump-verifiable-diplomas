@@ -1,80 +1,62 @@
-"""Client for the Compellio Registry API (POST/GET/PUT /api/v1/TAR).
+"""Client for the Compellio Registry API (DCAP.Web, /api/v1/TAR).
 
-Field names in the registry's responses are read tolerantly (id/tarId, checksum/hash, ...)
-because the exact DTO shape depends on the DCAP.Web version; adjust KEYS below if needed.
+The registry hashes the request body exactly as it receives it, so the diploma is always
+sent in its JCS canonical form: then the on-chain checksum equals SHA-256(JCS(diploma)).
 """
 import os
 
 import requests
 
-REGISTRY_URL = os.getenv("REGISTRY_URL", "http://localhost:6060/api/v1/TAR").rstrip("/")
-TIMEOUT = 15
+from app.verify import canonical
 
-KEYS = {
-    "id": ("id", "tarId", "tokenId", "Id", "TarId"),
-    "checksum": ("checksum", "hash", "sha256", "Checksum", "Hash"),
-    "status": ("status", "state", "Status"),
-}
+REGISTRY_URL = os.getenv("REGISTRY_URL", "http://localhost:6060/api/v1/TAR").rstrip("/")
+TIMEOUT = 30  # registering deploys a contract and waits for the receipt
+HEADERS = {"Content-Type": "application/json"}
 
 
 class RegistryError(Exception):
-    pass
+    """The registry is unreachable or answered with an error."""
 
 
-def _pick(data, field):
-    if not isinstance(data, dict):
-        return None
-    for key in KEYS[field]:
-        if data.get(key) not in (None, ""):
-            return data[key]
-    # some versions wrap the record, e.g. {"data": {...}} or {"tar": {...}}
-    for wrapper in ("data", "tar", "record", "result"):
-        if isinstance(data.get(wrapper), dict):
-            found = _pick(data[wrapper], field)
-            if found is not None:
-                return found
-    return None
+class NotFound(RegistryError):
+    """No TAR (or TAR version) with this id."""
 
 
-def _request(method, url, **kwargs):
+def _request(method, path="", **kwargs):
+    url = f"{REGISTRY_URL}{path}"
     try:
         resp = requests.request(method, url, timeout=TIMEOUT, **kwargs)
     except requests.RequestException as exc:
-        raise RegistryError(f"Registry unreachable at {url}: {exc}") from exc
+        raise RegistryError(f"Registry is not reachable at {REGISTRY_URL} (is it running?)") from exc
+    if resp.status_code == 404:
+        raise NotFound(path)
     if resp.status_code >= 400:
-        raise RegistryError(f"Registry {method} {url} -> {resp.status_code}: {resp.text[:300]}")
-    if not resp.content:
-        return {}
-    try:
-        return resp.json()
-    except ValueError:
-        # plain-text id returned by some endpoints
-        return {"id": resp.text.strip().strip('"')}
+        raise RegistryError(f"Registry {method} {path} -> {resp.status_code}: {resp.text[:300]}")
+    return resp.json()
 
 
-def create_tar(payload: dict, checksum: str) -> dict:
-    """Register a new TAR for the diploma. Returns {'id', 'checksum', 'raw'}."""
-    body = {"checksum": checksum, "payload": payload}
-    data = _request("POST", REGISTRY_URL, json=body)
-    tar_id = _pick(data, "id")
-    if tar_id is None:
-        raise RegistryError(f"Registry response has no TAR id: {data}")
-    return {"id": str(tar_id), "checksum": _pick(data, "checksum") or checksum, "raw": data}
+def create_tar(diploma: dict) -> dict:
+    """POST a new TAR. Returns the TAR: id, receipt, data, checksum, version (=1)."""
+    return _request("POST", data=canonical(diploma), headers=HEADERS)
+
+
+def update_tar(tar_id: str, diploma: dict) -> dict:
+    """PUT a new version of an existing TAR (used for revocation)."""
+    return _request("PUT", f"/{tar_id}", data=canonical(diploma), headers=HEADERS)
 
 
 def get_tar(tar_id: str) -> dict:
-    """Fetch a TAR. Returns {'id', 'checksum', 'status', 'raw'}."""
-    data = _request("GET", f"{REGISTRY_URL}/{tar_id}")
-    return {
-        "id": str(_pick(data, "id") or tar_id),
-        "checksum": _pick(data, "checksum"),
-        "status": _pick(data, "status"),
-        "raw": data,
-    }
+    """Latest version of a TAR."""
+    return _request("GET", f"/{tar_id}")
 
 
-def update_tar(tar_id: str, payload: dict, checksum: str) -> dict:
-    """Update a TAR (used for revocation: new payload with status=revoked)."""
-    body = {"checksum": checksum, "payload": payload}
-    data = _request("PUT", f"{REGISTRY_URL}/{tar_id}", json=body)
-    return {"id": tar_id, "checksum": _pick(data, "checksum") or checksum, "raw": data}
+def get_version(tar_id: str, version: int) -> dict:
+    """A specific version of a TAR; earlier versions stay readable after an update."""
+    return _request("GET", f"/version/{tar_id}:{version}")
+
+
+def get_history(tar_id: str) -> list:
+    """All versions of a TAR, oldest first."""
+    latest = get_tar(tar_id)
+    history = [get_version(tar_id, v) for v in range(1, latest["version"])]
+    return history + [latest]

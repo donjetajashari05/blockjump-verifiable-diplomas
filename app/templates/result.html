@@ -14,6 +14,7 @@
         {% if not entry.revoked %}
         <form method="post" action="{{ url_for('revoke', tar_id=tar_id) }}"
               onsubmit="return confirm('Revoke this diploma on-chain?');">
+          <input type="text" name="reason" placeholder="Arsyeja e anulimit">
           <button type="submit" class="danger">Revoke</button>
         </form>
         {% endif %}
@@ -26,19 +27,43 @@
   </div>
 
 {% else %}
-  <h1>Verification result</h1>
+  <h1>Rezultati i verifikimit</h1>
   <div class="verdict {{ status }}">
-    <strong>{{ {'valid': '✔ Valid', 'revoked': '⚠ Revoked', 'invalid': '✖ Invalid', 'error': '✖ Error'}[status] }}</strong>
+    <strong>{{ {'valid': '✔ E vlefshme', 'tampered': '✖ E ndryshuar', 'revoked': '⚠ E anuluar',
+                'not_found': '✖ Nuk u gjet', 'error': '✖ Gabim'}[status] }}</strong>
     <span>{{ message }}</span>
+    {% if status == 'revoked' %}<span>Arsyeja: {{ reason or '—' }} · Data: {{ revoked_at or '—' }}</span>{% endif %}
   </div>
+  {% if diploma %}
   <div class="card">
+    {% set payload = diploma %}
     {% include "_payload.html" %}
     <dl class="hashes">
       <dt>TAR id</dt><dd><code>{{ tar_id }}</code></dd>
-      <dt>Computed SHA-256</dt><dd><code>{{ local_hash }}</code></dd>
-      {% if onchain_hash is defined %}<dt>On-chain checksum</dt><dd><code>{{ onchain_hash or '—' }}</code></dd>{% endif %}
+      <dt>Hash-i i llogaritur</dt><dd><code>{{ local_hash }}</code></dd>
+      <dt>Në blockchain</dt><dd><code>{{ onchain_hash or '—' }}</code>
+        {% if matched_version %}(versioni {{ matched_version }}){% endif %}</dd>
     </dl>
   </div>
+  {% endif %}
+  {% if history %}
+  <div class="card">
+    <h2>Historia e versioneve</h2>
+    <table>
+      <thead><tr><th>Versioni</th><th>Statusi</th><th>Data e anulimit</th><th>Checksum</th></tr></thead>
+      <tbody>
+      {% for v in history %}
+        <tr>
+          <td>v{{ v.version }}</td>
+          <td><span class="badge {{ v.status }}">{{ v.status }}</span></td>
+          <td>{{ v.revokedAt or '—' }}</td>
+          <td><code>{{ v.checksum[:12] }}…</code></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 {% endif %}
 
 {% endblock %}

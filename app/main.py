@@ -47,28 +47,6 @@ def make_qr(tar_id: str) -> str:
     return f"qr/{tar_id}.png"
 
 
-def check(tar_id: str, payload: dict) -> dict:
-    """Compare a presented diploma with the on-chain checksum of its TAR."""
-    result = {"tar_id": tar_id, "payload": payload, "local_hash": verify.checksum(payload)}
-    try:
-        tar = registry.get_tar(tar_id)
-    except registry.RegistryError as exc:
-        return {**result, "status": "error", "message": str(exc)}
-
-    result["onchain_hash"] = verify.normalize_hex(tar["checksum"] or "")
-    if verify.matches(payload, tar["checksum"]):
-        if payload.get("status") == "revoked":
-            return {**result, "status": "revoked", "message": "This diploma has been revoked by the issuer."}
-        return {**result, "status": "valid", "message": "Diploma is authentic and unchanged."}
-
-    # Revocation replaces the on-chain checksum with the hash of the revoked version.
-    revoked = {**payload, "status": "revoked"}
-    if verify.matches(revoked, tar["checksum"]):
-        return {**result, "status": "revoked", "message": "This diploma has been revoked by the issuer."}
-    return {**result, "status": "invalid",
-            "message": "Checksum mismatch: the diploma data was altered or does not belong to this record."}
-
-
 # ---------- routes ----------
 
 @app.route("/")
@@ -94,7 +72,7 @@ def issue():
             "status": "valid",
         }
         try:
-            tar = registry.create_tar(payload, verify.checksum(payload))
+            tar = registry.create_tar(payload)
         except registry.RegistryError as exc:
             flash(str(exc), "error")
             return render_template("issue.html", form=form, diplomas=store)
@@ -135,15 +113,17 @@ def revoke(tar_id):
         flash("Diploma is already revoked.", "error")
         return redirect(url_for("diploma", tar_id=tar_id))
 
-    revoked = {**entry["payload"], "status": "revoked"}
+    revoked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    revoked = {**entry["payload"], "status": "revoked", "revokedAt": revoked_at,
+               "revocationReason": request.form.get("reason", "").strip() or "Pa arsye të specifikuar"}
     try:
-        registry.update_tar(tar_id, revoked, verify.checksum(revoked))
+        registry.update_tar(tar_id, revoked)
     except registry.RegistryError as exc:
         flash(str(exc), "error")
         return redirect(url_for("diploma", tar_id=tar_id))
 
     entry["revoked"] = True
-    entry["revoked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    entry["revoked_at"] = revoked_at
     save_store(store)
     flash("Diploma revoked on-chain.", "success")
     return redirect(url_for("diploma", tar_id=tar_id))
@@ -168,18 +148,14 @@ def verify_form():
         if not tar_id:
             flash("TAR id is required.", "error")
             return render_template("verify.html", tar_id=tar_id, payload=raw)
-        return render_template("result.html", mode="verified", **check(tar_id, payload))
+        return render_template("result.html", mode="verified", **verify.verify(tar_id, payload))
     return render_template("verify.html", tar_id=request.args.get("tar_id", ""), payload="")
 
 
 @app.route("/verify/<tar_id>")
 def verify_qr(tar_id):
-    """QR landing page: checks the issuer's stored copy against the chain."""
-    entry = load_store().get(tar_id)
-    if not entry:
-        flash("No diploma data for this record here; paste the diploma JSON to verify it.", "error")
-        return redirect(url_for("verify_form", tar_id=tar_id))
-    return render_template("result.html", mode="verified", **check(tar_id, entry["payload"]))
+    """QR landing page: checks the diploma stored in the Registry against the chain."""
+    return render_template("result.html", mode="verified", **verify.verify(tar_id))
 
 
 if __name__ == "__main__":

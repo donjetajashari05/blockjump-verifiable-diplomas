@@ -33,7 +33,7 @@ button, .button { font: inherit; font-weight: 600; padding: 9px 18px; border-rad
 .button.secondary { background: #fff; color: var(--accent); }
 button.danger { background: var(--bad); border-color: var(--bad); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
-.actions form { margin: 0; }
+.actions form { margin: 0; display: flex; gap: 8px; }
 
 table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
@@ -51,7 +51,7 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .verdict strong { font-size: 20px; }
 .verdict.valid { background: var(--ok-bg); color: var(--ok); }
 .verdict.revoked { background: var(--warn-bg); color: var(--warn); }
-.verdict.invalid, .verdict.error { background: var(--bad-bg); color: var(--bad); }
+.verdict.tampered, .verdict.not_found, .verdict.error { background: var(--bad-bg); color: var(--bad); }
 
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; }
 dt { color: var(--muted); text-transform: capitalize; }
