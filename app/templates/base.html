@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="sq">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,8 +10,8 @@
   <header>
     <a class="brand" href="{{ url_for('index') }}">DiplomaCheck</a>
     <nav>
-      <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Issue</a>
-      <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verify</a>
+      <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Lësho</a>
+      <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verifiko</a>
     </nav>
   </header>
   <main>

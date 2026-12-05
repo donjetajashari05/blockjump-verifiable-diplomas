@@ -1,5 +1,15 @@
+{# Labels cover both the current fields and the agreed plan format. #}
+{% set labels = {
+  'holder': 'Emri', 'student_name': 'Emri', 'student_id': 'ID e studentit',
+  'diplomaNumber': 'Nr. i diplomës', 'diploma_id': 'ID e diplomës',
+  'institution': 'Institucioni', 'faculty': 'Fakulteti',
+  'program': 'Programi', 'field_of_study': 'Programi', 'degree': 'Niveli',
+  'graduationDate': 'Data e diplomimit', 'graduation_date': 'Data e diplomimit',
+  'grade': 'Nota', 'issuedAt': 'Lëshuar më', 'issued_at': 'Lëshuar më',
+  'status': 'Statusi', 'revokedAt': 'Anuluar më', 'revocationReason': 'Arsyeja e anulimit',
+} %}
 <dl class="payload">
-  {% for key, value in payload.items() %}
-    <dt>{{ key.replace('_', ' ') }}</dt><dd>{{ value }}</dd>
+  {% for key, value in payload.items() if key != 'type' %}
+    <dt>{{ labels.get(key, key) }}</dt><dd>{{ value }}</dd>
   {% endfor %}
 </dl>

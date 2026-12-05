@@ -1,20 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Verify diploma{% endblock %}
+{% block title %}Verifiko diplomën{% endblock %}
 {% block content %}
-<h1>Verify a diploma</h1>
-<p class="lead">Scan the diploma's QR code, or enter its TAR id and the diploma JSON the holder gave you.
-The app recomputes SHA-256(JCS(diploma)) and compares it with the checksum on the blockchain.</p>
+<h1>Verifiko një diplomë</h1>
+<p class="lead">Aplikacioni e rillogarit SHA-256(JCS(diploma)) dhe e krahason me checksum-in në blockchain.</p>
 
-<form method="post" enctype="multipart/form-data" class="card">
-  <label>TAR id
-    <input type="text" name="tar_id" value="{{ tar_id }}" required>
-  </label>
-  <label>Diploma JSON file
-    <input type="file" name="file" accept="application/json,.json">
-  </label>
-  <label>…or paste the JSON
-    <textarea name="payload" rows="12" spellcheck="false">{{ payload }}</textarea>
-  </label>
-  <button type="submit">Verify</button>
-</form>
+<div class="split">
+  <form method="post" enctype="multipart/form-data" class="card" id="verify-form">
+    <label>TAR ID
+      <input type="text" name="tar_id" value="{{ tar_id }}" placeholder="urn:tar:eip155.31337:0x…" required>
+    </label>
+    <label>Skedari JSON i diplomës (opsional)
+      <input type="file" name="file" accept="application/json,.json">
+    </label>
+    <details {% if payload %}open{% endif %}>
+      <summary>…ose ngjitni JSON-in</summary>
+      <textarea name="payload" rows="10" spellcheck="false">{{ payload }}</textarea>
+    </details>
+    <button type="submit">Verifiko</button>
+  </form>
+
+  <aside class="card hint">
+    <h2>Ose me QR</h2>
+    <p>Punëdhënësi skanon QR-në në diplomë me telefon dhe hapet direkt faqja e rezultatit, pa plotësuar asgjë.</p>
+    <p class="meta">Pa JSON, kontrollohet kopja e diplomës që ruan Registry. Me JSON, kontrollohet saktësisht dokumenti që ju ka dhënë kandidati, p.sh. për ta provuar një diplomë të ndryshuar.</p>
+  </aside>
+</div>
 {% endblock %}
