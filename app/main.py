@@ -41,10 +41,16 @@ def save_store(store: dict) -> None:
     DATA_FILE.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def qr_path(tar_id: str) -> str:
+    # TAR ids contain ':' which Windows does not allow in file names
+    return f"qr/{tar_id.replace(':', '_')}.png"
+
+
 def make_qr(tar_id: str) -> str:
     QR_DIR.mkdir(parents=True, exist_ok=True)
-    qrcode.make(f"{APP_BASE_URL}/verify/{tar_id}").save(QR_DIR / f"{tar_id}.png")
-    return f"qr/{tar_id}.png"
+    path = qr_path(tar_id)
+    qrcode.make(f"{APP_BASE_URL}/verify/{tar_id}").save(APP_DIR / "static" / path)
+    return path
 
 
 # ---------- routes ----------
@@ -89,10 +95,10 @@ def issue():
 @app.route("/diploma/<tar_id>")
 def diploma(tar_id):
     entry = load_store().get(tar_id) or abort(404)
-    qr = f"qr/{tar_id}.png"
+    qr = qr_path(tar_id)
     if not (APP_DIR / "static" / qr).exists():
         qr = make_qr(tar_id)
-    return render_template("result.html", mode="issued", tar_id=tar_id, entry=entry,
+    return render_template("diploma.html", tar_id=tar_id, entry=entry,
                            payload=entry["payload"], qr=qr,
                            verify_url=f"{APP_BASE_URL}/verify/{tar_id}")
 
@@ -129,34 +135,52 @@ def revoke(tar_id):
     return redirect(url_for("diploma", tar_id=tar_id))
 
 
+# --- VERIFIER ---
+
+def tamper(diploma: dict) -> dict:
+    """Demo forgery for the "Provo ta falsifikosh" button: raise the grade."""
+    grade = str(diploma.get("grade", ""))
+    return {**diploma, "grade": "6" if grade == "10" else "10"}
+
+
+def render_result(result: dict, demo: bool = False):
+    if result.get("diploma") and result["status"] != "tampered":
+        result["tamper_payload"] = json.dumps(tamper(result["diploma"]), ensure_ascii=False)
+    return render_template("result.html", demo=demo, **result)
+
+
 @app.route("/verify", methods=["GET", "POST"])
 def verify_form():
-    """Verifier pastes/uploads the diploma JSON the holder presented, plus the TAR id."""
-    if request.method == "POST":
-        tar_id = request.form.get("tar_id", "").strip()
-        raw = request.form.get("payload", "").strip()
-        upload = request.files.get("file")
-        if upload and upload.filename:
-            raw = upload.read().decode("utf-8")
-        try:
-            payload = json.loads(raw)
-            if not isinstance(payload, dict):
-                raise ValueError("diploma must be a JSON object")
-        except ValueError as exc:
-            flash(f"Invalid diploma JSON: {exc}", "error")
-            return render_template("verify.html", tar_id=tar_id, payload=raw)
-        if not tar_id:
-            flash("TAR id is required.", "error")
-            return render_template("verify.html", tar_id=tar_id, payload=raw)
-        return render_template("result.html", mode="verified", **verify.verify(tar_id, payload))
-    return render_template("verify.html", tar_id=request.args.get("tar_id", ""), payload="")
+    """TAR id + optional diploma JSON (uploaded or pasted). Without JSON, the Registry copy is checked."""
+    if request.method == "GET":
+        return render_template("verify.html", tar_id=request.args.get("tar_id", ""), payload="")
+
+    tar_id = request.form.get("tar_id", "").strip()
+    raw = request.form.get("payload", "").strip()
+    upload = request.files.get("file")
+    if upload and upload.filename:
+        raw = upload.read().decode("utf-8-sig")
+    if not tar_id:
+        flash("Shkruani TAR ID-në e diplomës.", "error")
+        return render_template("verify.html", tar_id=tar_id, payload=raw)
+    if not raw:
+        return render_result(verify.verify(tar_id))
+    try:
+        diploma = json.loads(raw)
+        if not isinstance(diploma, dict):
+            raise ValueError("diploma duhet të jetë objekt JSON")
+    except ValueError as exc:
+        flash(f"JSON-i i diplomës nuk është i vlefshëm: {exc}", "error")
+        return render_template("verify.html", tar_id=tar_id, payload=raw)
+    return render_result(verify.verify(tar_id, diploma), demo=request.form.get("demo") == "1")
 
 
 @app.route("/verify/<tar_id>")
 def verify_qr(tar_id):
     """QR landing page: checks the diploma stored in the Registry against the chain."""
-    return render_template("result.html", mode="verified", **verify.verify(tar_id))
+    return render_result(verify.verify(tar_id))
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=int(os.getenv("PORT", "5000")))
+    # HOST=0.0.0.0 lets a phone on the same Wi-Fi open the QR link
+    app.run(debug=True, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")))

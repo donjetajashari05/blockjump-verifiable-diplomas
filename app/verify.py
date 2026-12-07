@@ -20,6 +20,18 @@ def normalize(registry_checksum: str) -> str:
     return value[2:] if value.startswith("0x") else value
 
 
+def _history_entry(tar: dict) -> dict:
+    data = tar.get("data") or {}
+    status = data.get("status", "valid")
+    return {
+        "version": tar["version"],
+        "status": status,
+        "date": data.get("revokedAt") if status == "revoked" else data.get("issuedAt") or data.get("issued_at"),
+        "reason": data.get("revocationReason"),
+        "checksum": normalize(tar["checksum"]),
+    }
+
+
 def verify(tar_id: str, diploma: dict = None) -> dict:
     """Check a diploma against every version of its TAR.
 
@@ -51,10 +63,7 @@ def verify(tar_id: str, diploma: dict = None) -> dict:
         local_hash=local,
         onchain_hash=normalize((matched or latest)["checksum"]),
         matched_version=matched["version"] if matched else None,
-        history=[{"version": t["version"],
-                  "status": (t.get("data") or {}).get("status", "valid"),
-                  "revokedAt": (t.get("data") or {}).get("revokedAt"),
-                  "checksum": normalize(t["checksum"])} for t in history],
+        history=[_history_entry(t) for t in history],
     )
 
     if matched is None:
