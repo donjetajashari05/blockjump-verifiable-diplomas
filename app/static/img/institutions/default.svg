@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Institution">
+  <circle cx="32" cy="32" r="30" fill="#e8ecf4"/>
+  <path d="M32 15 13 24v3h38v-3L32 15Zm-14 15v14h4V30h-4Zm8 0v14h4V30h-4Zm8 0v14h4V30h-4Zm8 0v14h4V30h-4ZM13 47v4h38v-4H13Z" fill="#5d6676"/>
+</svg>

@@ -38,40 +38,56 @@ def verify(tar_id: str, diploma: dict = None) -> dict:
     diploma=None (QR link): the diploma registered as version 1 is checked.
     status: valid | tampered | revoked | not_found | error
 
-    After a revocation the latest on-chain checksum belongs to the revoked version, so an
-    original diploma is compared with all versions: matching any of them proves it was
-    issued as is; the latest version then tells whether it is still valid.
+    The checksums are read straight from the smart contract, so the Registry is only
+    trusted for the JSON, and that JSON is itself checked against the contract.
+    After a revocation the latest checksum belongs to the revoked version, so an original
+    diploma is compared with all versions: matching any of them proves it was issued as is;
+    the latest version then tells whether it is still valid.
+    If the chain cannot be reached, the Registry's checksums are used and a warning is shown.
     """
-    from app import registry  # imported here: registry imports canonical() from this module
+    from app import chain, registry  # registry imports canonical() from this module
 
-    result = {"tar_id": tar_id, "diploma": diploma, "history": []}
+    result = {"tar_id": tar_id, "diploma": diploma, "history": [],
+              "contract": chain.contract_address(tar_id), "chain_checked": False}
     try:
         history = registry.get_history(tar_id)
     except registry.NotFound:
-        return {**result, "status": "not_found", "message": "Diploma nuk u gjet në Registry."}
+        return {**result, "status": "not_found", "message": "No diploma with this TAR ID was found in the Registry."}
     except registry.RegistryError as exc:
         return {**result, "status": "error", "message": str(exc)}
+
+    registry_sums = [normalize(t["checksum"]) for t in history]
+    try:
+        sums = chain.checksums(tar_id)
+        result["chain_checked"] = True
+        # The Registry must serve exactly the data whose hashes the contract holds.
+        if [checksum(t["data"]) for t in history] != sums or registry_sums != sums:
+            return {**result, "status": "tampered", "history": [_history_entry(t) for t in history],
+                    "message": "The Registry's data does not match the smart contract on the blockchain."}
+    except chain.ChainError as exc:
+        sums = registry_sums
+        result["chain_error"] = str(exc)
 
     if diploma is None:
         diploma = history[0]["data"]
     local = checksum(diploma)
-    latest = history[-1]
-    matched = next((t for t in history if normalize(t["checksum"]) == local), None)
+    matched_version = sums.index(local) + 1 if local in sums else None
 
     result.update(
         diploma=diploma,
         local_hash=local,
-        onchain_hash=normalize((matched or latest)["checksum"]),
-        matched_version=matched["version"] if matched else None,
+        onchain_hash=sums[matched_version - 1] if matched_version else sums[-1],
+        matched_version=matched_version,
         history=[_history_entry(t) for t in history],
+        chain_sums=sums,  # every version's checksum, for the page's own check and "Try to fake it"
     )
 
-    if matched is None:
+    if matched_version is None:
         return {**result, "status": "tampered",
-                "message": "Hash-i nuk përputhet me asnjë version në blockchain: diploma është ndryshuar."}
+                "message": "The hash matches no version on the blockchain: the diploma has been altered."}
 
-    latest_data = latest.get("data") or {}
+    latest_data = history[-1].get("data") or {}
     if latest_data.get("status") == "revoked":
-        return {**result, "status": "revoked", "message": "Diploma është anuluar nga universiteti.",
+        return {**result, "status": "revoked", "message": "The university has revoked this diploma.",
                 "reason": latest_data.get("revocationReason"), "revoked_at": latest_data.get("revokedAt")}
-    return {**result, "status": "valid", "message": "Diploma është autentike dhe e pandryshuar."}
+    return {**result, "status": "valid", "message": "The diploma is authentic and unchanged."}

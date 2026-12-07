@@ -1,18 +1,29 @@
 <!DOCTYPE html>
-<html lang="sq">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}DiplomaCheck{% endblock %} · DiplomaCheck</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%230c1b33'/%3E%3Cpath d='m7.5 12.5 3 3 6-7' fill='none' stroke='%237cc4ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <header>
-    <a class="brand" href="{{ url_for('index') }}">DiplomaCheck</a>
-    <nav>
-      <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Lësho</a>
-      <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verifiko</a>
-    </nav>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="brand" href="{{ url_for('index') }}">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="27" height="27" rx="7"/>
+          <path d="m10 16.5 4 4 8-9"/>
+        </svg>
+        <span class="brand__name">DiplomaCheck</span>
+        <span class="brand__pill">{% block portal %}University portal{% endblock %}</span>
+      </a>
+      <nav class="site-nav">
+        <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Issue</a>
+        <a href="{{ url_for('issue') }}#issued" class="{{ 'active' if request.endpoint == 'diploma' }}">Issued diplomas</a>
+        <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verify</a>
+      </nav>
+    </div>
   </header>
   <main>
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -22,6 +33,5 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
-  <footer>Compellio Registry API · BlockJump Challenge 1 (Certifications)</footer>
 </body>
 </html>

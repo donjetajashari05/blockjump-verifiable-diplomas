@@ -1,15 +1,15 @@
 {# Labels cover both the current fields and the agreed plan format. #}
 {% set labels = {
-  'holder': 'Emri', 'student_name': 'Emri', 'student_id': 'ID e studentit',
-  'diplomaNumber': 'Nr. i diplomës', 'diploma_id': 'ID e diplomës',
-  'institution': 'Institucioni', 'faculty': 'Fakulteti',
-  'program': 'Programi', 'field_of_study': 'Programi', 'degree': 'Niveli',
-  'graduationDate': 'Data e diplomimit', 'graduation_date': 'Data e diplomimit',
-  'grade': 'Nota', 'issuedAt': 'Lëshuar më', 'issued_at': 'Lëshuar më',
-  'status': 'Statusi', 'revokedAt': 'Anuluar më', 'revocationReason': 'Arsyeja e anulimit',
+  'holder': 'Name', 'student_name': 'Name', 'student_id': 'Student ID',
+  'diplomaNumber': 'Diploma number', 'diploma_id': 'Diploma ID',
+  'institution': 'Institution', 'faculty': 'Faculty',
+  'program': 'Program', 'field_of_study': 'Program', 'degree': 'Degree',
+  'graduationDate': 'Graduation date', 'graduation_date': 'Graduation date',
+  'grade': 'Grade', 'issuedAt': 'Issued at', 'issued_at': 'Issued at',
+  'status': 'Status', 'revokedAt': 'Revoked at', 'revocationReason': 'Revocation reason',
 } %}
 <dl class="payload">
-  {% for key, value in payload.items() if key != 'type' %}
+  {% for key, value in payload.items() if key != 'type' and key not in (hide or []) %}
     <dt>{{ labels.get(key, key) }}</dt><dd>{{ value }}</dd>
   {% endfor %}
 </dl>
