@@ -12,7 +12,7 @@
       {% if not entry.revoked %}
       <form method="post" action="{{ url_for('revoke', tar_id=tar_id) }}"
             onsubmit="return confirm('Revoke this diploma on-chain?');">
-        <input type="text" name="reason" placeholder="Arsyeja e anulimit">
+        <input type="text" name="reason" placeholder="Reason for revocation">
         <button type="submit" class="danger">Revoke</button>
       </form>
       {% endif %}

@@ -1,28 +1,43 @@
 {% extends "base.html" %}
-{% block title %}Verifiko diplomën{% endblock %}
+{% block title %}Verify diploma{% endblock %}
+{% block portal %}Public verification{% endblock %}
 {% block content %}
-<h1>Verifiko një diplomë</h1>
-<p class="lead">Aplikacioni e rillogarit SHA-256(JCS(diploma)) dhe e krahason me checksum-in në blockchain.</p>
+<h1>Verify a diploma</h1>
+<p class="lead">The diploma is canonicalised (JCS), hashed with SHA-256 and compared with the checksum stored in its smart contract on the blockchain.</p>
 
 <div class="split">
   <form method="post" enctype="multipart/form-data" class="card" id="verify-form">
+    <h2>Diploma to check</h2>
+    <p class="card__sub">Only the TAR ID is required.</p>
     <label>TAR ID
       <input type="text" name="tar_id" value="{{ tar_id }}" placeholder="urn:tar:eip155.31337:0x…" required>
     </label>
-    <label>Skedari JSON i diplomës (opsional)
+    <label><span>Diploma JSON file <span class="optional">· optional</span></span>
       <input type="file" name="file" accept="application/json,.json">
     </label>
     <details {% if payload %}open{% endif %}>
-      <summary>…ose ngjitni JSON-in</summary>
+      <summary>…or paste the JSON</summary>
       <textarea name="payload" rows="10" spellcheck="false">{{ payload }}</textarea>
     </details>
-    <button type="submit">Verifiko</button>
+    <div class="form-footer">
+      <p class="card__note">Without a JSON file, the copy kept by the Registry is checked. With one, the exact document the candidate gave you is checked.</p>
+      <button type="submit">Verify</button>
+    </div>
   </form>
 
-  <aside class="card hint">
-    <h2>Ose me QR</h2>
-    <p>Punëdhënësi skanon QR-në në diplomë me telefon dhe hapet direkt faqja e rezultatit, pa plotësuar asgjë.</p>
-    <p class="meta">Pa JSON, kontrollohet kopja e diplomës që ruan Registry. Me JSON, kontrollohet saktësisht dokumenti që ju ka dhënë kandidati, p.sh. për ta provuar një diplomë të ndryshuar.</p>
+  <aside class="card">
+    <h2>Or scan the QR code</h2>
+    <ol class="steps">
+      <li><span>1</span><div><strong>Scan</strong> the QR code on the diploma with any phone</div></li>
+      <li><span>2</span><div><strong>Recompute</strong> the fingerprint on your own device</div></li>
+      <li><span>3</span><div><strong>Compare</strong> it with the checksum in the smart contract</div></li>
+    </ol>
+    <p class="chips-label">The three possible results</p>
+    <div class="chips">
+      <span class="chip chip--ok">✓ Authentic</span>
+      <span class="chip chip--bad">✕ Tampered</span>
+      <span class="chip chip--warn">! Revoked</span>
+    </div>
   </aside>
 </div>
 {% endblock %}

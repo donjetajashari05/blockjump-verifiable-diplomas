@@ -1,71 +1,119 @@
 {% extends "base.html" %}
-{% block title %}Rezultati i verifikimit{% endblock %}
+{% block title %}Verification result{% endblock %}
+{% block portal %}Public verification{% endblock %}
 {% block content %}
-{% set titles = {'valid': '✔ Diploma është autentike', 'tampered': '✖ Diploma është ndryshuar',
-                 'revoked': '⚠ Diploma është anuluar', 'not_found': '✖ Diploma nuk u gjet',
-                 'error': '✖ Verifikimi nuk u krye'} %}
+{% set d = diploma or {} %}
+{% set issuer = d.institution or inst.name or 'an unknown institution' %}
+{% set icons = {'valid': '✓', 'revoked': '!', 'tampered': '✕', 'not_found': '✕', 'error': '✕'} %}
+{% set titles = {'valid': 'Diploma is authentic', 'tampered': 'Diploma has been altered',
+                 'revoked': 'Diploma has been revoked', 'not_found': 'Diploma not found',
+                 'error': 'Verification could not be completed'} %}
 
-{% if demo %}
-  <div class="flash info">Demonstrim: nota u ndryshua në {{ diploma.grade }}. Kështu duket një diplomë e falsifikuar.</div>
-{% endif %}
+<div class="result">
 
-<div class="verdict {{ status }}">
-  <strong>{{ titles[status] }}</strong>
-  <span>{{ message }}</span>
-  {% if diploma and history %}
-    <span class="meta-line">{{ diploma.institution or '' }}{% if matched_version %} · versioni {{ matched_version }}{% endif %}
-      · {{ 'anuluar' if status == 'revoked' else 'nuk është anuluar' if status == 'valid' else 'nuk përputhet me blockchain-in' }}</span>
-  {% endif %}
-  {% if status == 'revoked' %}
-    <span class="meta-line">Arsyeja: {{ reason or '—' }} · Data: {{ revoked_at or '—' }}</span>
-  {% endif %}
-</div>
+<section class="verdict verdict--{{ status }}" id="verdict" aria-live="polite">
+  <div class="verdict__icon" aria-hidden="true">{{ icons[status] }}</div>
+  <div class="verdict__body">
+    <h1 class="verdict__title">{{ titles[status] }}</h1>
+    <p class="verdict__sub">
+      {% if status == 'valid' %}
+        Issued by {{ issuer }} · version {{ matched_version }} · not revoked
+      {% elif status == 'revoked' %}
+        Issued by {{ issuer }} · revoked {{ revoked_at | nicedate }} · reason: {{ reason or 'not given' }}
+      {% else %}
+        {{ message }}
+      {% endif %}
+    </p>
+  </div>
+  <div class="verdict__time">Checked {{ checked_at }}</div>
+</section>
 
 {% if diploma %}
-<div class="split">
-  <div class="card">
-    {% set payload = diploma %}
-    {% include "_payload.html" %}
-  </div>
-  <div class="card compare {{ 'match' if matched_version else 'mismatch' }}">
-    <h2>Krahasimi i hash-it</h2>
-    <dl class="hashes">
-      <dt>I llogaritur</dt><dd><code>{{ local_hash }}</code></dd>
-      <dt>Në blockchain</dt><dd><code>{{ onchain_hash or '—' }}</code></dd>
+<div class="result-grid">
+
+  <section class="card">
+    <div class="card__head">
+      <h2>Diploma</h2>
+      <img class="emblem" src="{{ url_for('static', filename=inst.emblem) }}" alt="{{ inst.short or 'Institution' }} emblem" title="{{ issuer }}">
+    </div>
+    <dl class="kv">
+      <dt>Student</dt><dd>{{ d.holder or d.student_name or '—' }}</dd>
+      {% if d.student_id %}<dt>Student ID</dt><dd>{{ d.student_id }}</dd>{% endif %}
+      {% if d.diplomaNumber %}<dt>Diploma number</dt><dd>{{ d.diplomaNumber }}</dd>{% endif %}
+      <dt>Degree</dt><dd>{{ d.degree or '—' }}</dd>
+      <dt>Field of study</dt><dd>{{ d.program or d.field_of_study or '—' }}</dd>
+      <dt>Institution</dt><dd>{{ d.institution or '—' }}</dd>
+      <dt>Graduated</dt><dd>{{ (d.graduationDate or d.graduation_date) | nicedate }}</dd>
+      <dt>Grade</dt><dd class="strong" id="grade-value">{{ d.grade or '—' }}</dd>
     </dl>
-    <p class="compare-result">{{ '✔ Përputhen' if matched_version else '✖ Nuk përputhen' }}</p>
-    <p class="meta">TAR ID: <code>{{ tar_id }}</code></p>
-  </div>
-</div>
-{% endif %}
+  </section>
 
-{% if history %}
-<div class="card">
-  <h2>Historia e versioneve</h2>
-  <ol class="history">
-    {% for v in history %}
-      <li>
-        <strong>v{{ v.version }}</strong>
-        · {{ (v.date or '—')[:10] }}
-        · {{ 'Anuluar' if v.status == 'revoked' else 'Lëshuar' }}
-        {% if v.reason %}<span class="meta">({{ v.reason }})</span>{% endif %}
-        {% if v.version == matched_version %}<span class="badge valid">përputhet</span>{% endif %}
+  <section class="card fingerprint" id="fingerprint"
+           data-rpc="{{ chain_rpc_public }}" data-contract="{{ contract }}">
+    <h2>Fingerprint check</h2>
+    <p class="card__sub">SHA-256 of the JCS-canonicalised diploma vs. the checksum in the smart contract</p>
+
+    <p class="hash-label" id="label-local">Computed by the server</p>
+    <div class="hashbox {{ 'hashbox--ok' if matched_version }}" id="hash-local">{{ local_hash }}</div>
+
+    <p class="hash-label" id="label-chain">Stored on-chain · getChecksum({{ (matched_version or (chain_sums or [])|length) - 1 }})</p>
+    <div class="hashbox" id="hash-chain">{{ onchain_hash }}</div>
+
+    <p class="fp-result {{ 'fp-result--ok' if matched_version else 'fp-result--bad' }}" id="fp-result">
+      {{ '✓ Fingerprints match' if matched_version else '✕ Fingerprints do not match' }}
+    </p>
+    <p class="card__note" id="fp-source">
+      {% if chain_checked %}The on-chain value was read from the smart contract by the server.
+      {% else %}The blockchain could not be reached, so the Registry's checksum was used.{% endif %}
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Version history</h2>
+    <ol class="timeline">
+      {% for v in history %}
+      <li class="timeline__item timeline__item--{{ v.status }}">
+        <strong>v{{ v.version }} · {{ 'Revoked' if v.status == 'revoked' else 'Issued' }}</strong>
+        {% if v.version == matched_version %}<span class="chip chip--neutral">this document</span>{% endif %}
+        <span class="timeline__meta">
+          {{ v.date | nicedate(true) }} · {{ v.reason if v.status == 'revoked' and v.reason else issuer }}
+        </span>
       </li>
-    {% endfor %}
-  </ol>
-  <p class="meta">Çdo anulim shtohet si version i ri; versionet e vjetra mbeten të lexueshme në blockchain.</p>
+      {% endfor %}
+    </ol>
+    <p class="card__note">
+      TAR {{ tar_short }}
+      {% if explorer_link %} · <a href="{{ explorer_link }}" target="_blank" rel="noopener">View on block explorer</a>{% endif %}
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Try to fake it</h2>
+    <p class="card__sub">Change one value and watch the fingerprint stop matching. Nothing on-chain changes.</p>
+    {% if status != 'tampered' %}
+    <div class="button-row">
+      <button type="button" class="secondary" id="fake-btn">Change grade</button>
+      <button type="button" class="ghost" id="reset-btn" disabled>Reset</button>
+    </div>
+    {% else %}
+    <p class="card__note">This document already differs from the blockchain record.</p>
+    {% endif %}
+    <p class="chips-label">The three possible results</p>
+    <div class="chips">
+      <span class="chip chip--ok">✓ Authentic</span>
+      <span class="chip chip--bad">✕ Tampered</span>
+      <span class="chip chip--warn">! Revoked</span>
+    </div>
+  </section>
+
 </div>
+
+<script type="application/json" id="diploma-data">{{ diploma | tojson }}</script>
+<script type="application/json" id="chain-sums">{{ (chain_sums or []) | tojson }}</script>
+<script src="{{ url_for('static', filename='js/verify-browser.js') }}" defer></script>
 {% endif %}
 
-<div class="actions">
-  {% if tamper_payload %}
-  <form method="post" action="{{ url_for('verify_form') }}">
-    <input type="hidden" name="tar_id" value="{{ tar_id }}">
-    <input type="hidden" name="payload" value="{{ tamper_payload }}">
-    <input type="hidden" name="demo" value="1">
-    <button type="submit" class="secondary">Provo ta falsifikosh</button>
-  </form>
-  {% endif %}
-  <a class="button secondary" href="{{ url_for('verify_form', tar_id=tar_id) }}">Verifiko një diplomë tjetër</a>
+<p class="result-actions"><a href="{{ url_for('verify_form', tar_id=tar_id) }}">Verify another diploma</a></p>
+
 </div>
 {% endblock %}
