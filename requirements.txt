@@ -3,3 +3,5 @@ requests
 python-dotenv
 rfc8785
 qrcode[pil]
+fpdf2
+pypdf

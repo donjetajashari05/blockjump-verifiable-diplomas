@@ -26,7 +26,9 @@ def _history_entry(tar: dict) -> dict:
     return {
         "version": tar["version"],
         "status": status,
-        "date": data.get("revokedAt") if status == "revoked" else data.get("issuedAt") or data.get("issued_at"),
+        # The shared format has no issue date, so v1 shows the graduation date.
+        "date": data.get("revokedAt") if status == "revoked"
+        else data.get("issuedAt") or data.get("issued_at") or data.get("graduationDate"),
         "reason": data.get("revocationReason"),
         "checksum": normalize(tar["checksum"]),
     }

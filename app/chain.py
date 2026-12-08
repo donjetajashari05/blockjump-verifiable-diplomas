@@ -41,3 +41,13 @@ def checksums(tar_id: str) -> list:
     address = contract_address(tar_id)
     total = int(_call(address, SEL_TOTAL_VERSIONS), 16)
     return [_call(address, SEL_GET_CHECKSUM + f"{v:064x}")[2:].lower() for v in range(total)]
+
+
+def block_number() -> int:
+    """Latest block on the chain (shown after a registration)."""
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_blockNumber", "params": []}
+    try:
+        resp = requests.post(RPC_URL, json=payload, timeout=TIMEOUT).json()
+        return int(resp["result"], 16)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        raise ChainError(f"The blockchain does not answer at {RPC_URL}") from exc

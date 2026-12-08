@@ -8,19 +8,19 @@
 <div class="split">
   <form method="post" enctype="multipart/form-data" class="card" id="verify-form">
     <h2>Diploma to check</h2>
-    <p class="card__sub">Only the TAR ID is required.</p>
-    <label>TAR ID
-      <input type="text" name="tar_id" value="{{ tar_id }}" placeholder="urn:tar:eip155.31337:0x…" required>
+    <p class="card__sub">Upload the digital diploma the candidate sent you, with its verification ID.</p>
+    <label>Verification ID
+      <input type="text" name="tar_id" value="{{ tar_id }}" placeholder="urn:tar:eip155.31337:0x…">
     </label>
-    <label><span>Diploma JSON file <span class="optional">· optional</span></span>
-      <input type="file" name="file" accept="application/json,.json">
+    <label><span>Digital diploma <span class="optional">· the PDF the candidate sent you</span></span>
+      <input type="file" name="file" accept="application/pdf,.pdf,application/json,.json">
     </label>
     <details {% if payload %}open{% endif %}>
-      <summary>…or paste the JSON</summary>
+      <summary>Advanced: paste the diploma data (JSON)</summary>
       <textarea name="payload" rows="10" spellcheck="false">{{ payload }}</textarea>
     </details>
     <div class="form-footer">
-      <p class="card__note">Without a JSON file, the copy kept by the Registry is checked. With one, the exact document the candidate gave you is checked.</p>
+      <p class="card__note">The diploma and the verification ID must belong together: any change to the diploma makes the check fail. If you leave the ID empty, the one inside the PDF is used.</p>
       <button type="submit">Verify</button>
     </div>
   </form>

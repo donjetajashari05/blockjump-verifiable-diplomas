@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}DiplomaCheck{% endblock %} · DiplomaCheck</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%230c1b33'/%3E%3Cpath d='m7.5 12.5 3 3 6-7' fill='none' stroke='%237cc4ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ static_v('css/style.css') }}">
 </head>
 <body>
   <header class="site-header">
@@ -20,11 +20,98 @@
       </a>
       <nav class="site-nav">
         <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Issue</a>
-        <a href="{{ url_for('issue') }}#issued" class="{{ 'active' if request.endpoint == 'diploma' }}">Issued diplomas</a>
+        <a href="{{ url_for('diplomas') }}" class="{{ 'active' if request.endpoint in ('diplomas', 'diploma') }}">Issued diplomas</a>
         <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verify</a>
+        <button type="button" class="help-btn" id="help-open" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8"/><circle cx="12" cy="17.2" r=".6"/></svg>
+          Help
+        </button>
       </nav>
     </div>
   </header>
+
+  {# Help Center: opens over any page; the section for the current page opens first #}
+  {% set help_topic = {'issue': 'issue', 'diplomas': 'dashboard', 'diploma': 'after',
+                       'verify_form': 'verify', 'verify_qr': 'verify'}.get(request.endpoint, 'start') %}
+  <dialog class="help" id="help" aria-labelledby="help-title" data-topic="{{ help_topic }}">
+    <div class="help__head">
+      <div>
+        <h2 id="help-title">Help Center</h2>
+        <p>How DiplomaCheck works and what each step does.</p>
+      </div>
+      <button type="button" class="help__close" id="help-close" aria-label="Close help">✕</button>
+    </div>
+    <div class="help__body">
+      <details data-topic="start">
+        <summary>What is DiplomaCheck?</summary>
+        <p>DiplomaCheck lets the university issue diplomas that anyone can check in seconds. Each diploma is secured on a blockchain, so nobody can change it afterwards, not even the university. Employers check it by scanning its QR code or uploading the digital diploma.</p>
+      </details>
+      <details data-topic="issue">
+        <summary>How do I issue a diploma?</summary>
+        <ol>
+          <li>Open <strong>Issue</strong>.</li>
+          <li>Press <strong>Upload scan</strong> (or <strong>Take photo</strong>) and choose a photo of the paper diploma. The details are read and filled in for you; the filled fields turn yellow.</li>
+          <li>Check every field and correct anything that was read wrongly. You can also type all details by hand.</li>
+          <li>Press <strong>Issue diploma</strong>. Each step is shown on screen; when it says <em>Registered on the blockchain</em>, the diploma page opens.</li>
+        </ol>
+      </details>
+      <details data-topic="scan">
+        <summary>Tips for scanning the paper diploma</summary>
+        <ul>
+          <li>Photograph the whole diploma, straight on, in good light, without shadows or glare.</li>
+          <li>A scanner or a sharp phone photo works best. Blurry or tilted photos may leave some fields empty.</li>
+          <li>Reading the text needs an internet connection the first time.</li>
+          <li>The scan is kept with the diploma record, so it can be checked later.</li>
+        </ul>
+      </details>
+      <details data-topic="after">
+        <summary>What happens after I press "Issue diploma"?</summary>
+        <ol class="steps">
+          <li><span>1</span><div>The diploma is <strong>secured</strong> on the blockchain, so nobody can change it.</div></li>
+          <li><span>2</span><div>It gets its own <strong>QR code</strong> and <strong>verification ID</strong>.</div></li>
+          <li><span>3</span><div>On the diploma page you <strong>download the digital diploma</strong> (a PDF with the QR code) and send it to the graduate together with the verification ID.</div></li>
+        </ol>
+      </details>
+      <details data-topic="dashboard">
+        <summary>Finding a diploma that was already issued</summary>
+        <p>Open <strong>Issued diplomas</strong>. Type in the search bar a name, diploma number, program, faculty or year; the list filters as you type. Use the status filter or the counters to see only valid or revoked diplomas. Press <kbd>/</kbd> to jump to the search bar. Click a row to open the diploma.</p>
+      </details>
+      <details data-topic="revoke">
+        <summary>How do I revoke a diploma?</summary>
+        <p>Open the diploma, write the reason under <strong>Revoke this diploma</strong> and confirm. Nothing is deleted: the diploma stays on record, and anyone who checks it sees that it was revoked, when, and why. A revoked diploma cannot be made valid again.</p>
+      </details>
+      <details data-topic="verify">
+        <summary>How does an employer check a diploma?</summary>
+        <ul>
+          <li><strong>Scan the QR code</strong> on the digital diploma with a phone: the check page opens directly.</li>
+          <li>Or open <strong>Verify</strong>, upload the PDF the candidate sent and enter the verification ID.</li>
+        </ul>
+        <p>The result is one of three: <span class="chip chip--ok">✓ Authentic</span> <span class="chip chip--bad">✕ Altered</span> <span class="chip chip--warn">! Revoked</span>. If even one letter or the grade was changed, the check fails.</p>
+      </details>
+      <details data-topic="problems">
+        <summary>Something does not work</summary>
+        <ul>
+          <li><strong>"The diploma system is offline"</strong>: the blockchain service is not running. Ask the administrator to start it, then try again. Nothing was saved.</li>
+          <li><strong>"Diploma number … has already been issued"</strong>: each diploma number can be issued only once. Open <strong>Issued diplomas</strong> to find it.</li>
+          <li><strong>Fields stay empty after scanning</strong>: take a sharper, straight photo, or type the missing details.</li>
+          <li><strong>"Another diploma is being issued"</strong>: diplomas are issued one at a time. Wait a few seconds and press Issue again.</li>
+        </ul>
+      </details>
+    </div>
+  </dialog>
+  <script>
+    (function () {
+      var dlg = document.getElementById("help");
+      if (!dlg || !dlg.showModal) return;
+      document.getElementById("help-open").addEventListener("click", function () {
+        var topic = dlg.dataset.topic;
+        dlg.querySelectorAll("details").forEach(function (d) { d.open = d.dataset.topic === topic; });
+        dlg.showModal();
+      });
+      document.getElementById("help-close").addEventListener("click", function () { dlg.close(); });
+      dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });  // backdrop
+    })();
+  </script>
   <main>
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, msg in messages %}

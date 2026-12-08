@@ -1,41 +1,104 @@
 {% extends "base.html" %}
 {% block title %}Issue diploma{% endblock %}
 {% block content %}
-<h1>Issue a diploma</h1>
-<p class="lead">The diploma is canonicalised (JCS), hashed with SHA-256 and registered as a TAR on the blockchain.</p>
+<div class="page-head">
+  <div>
+    <h1>Issue a diploma</h1>
+    <p class="lead">Scan the paper diploma or fill in the form. Once issued, the diploma is secured and gets its own QR code. It can no longer be changed, only revoked.</p>
+  </div>
+</div>
 
-<form method="post" class="card grid">
-  {% set fields = [
-    ('student_name', 'Student name', 'text'),
-    ('student_id', 'Student ID', 'text'),
-    ('degree', 'Degree', 'text'),
-    ('field_of_study', 'Field of study', 'text'),
-    ('institution', 'Institution', 'text'),
-    ('graduation_date', 'Graduation date', 'date'),
-    ('grade', 'Grade / GPA', 'text'),
-  ] %}
-  {% for name, label, type in fields %}
-    <label>{{ label }}
-      <input type="{{ type }}" name="{{ name }}" value="{{ form.get(name, '') }}" required>
-    </label>
-  {% endfor %}
-  <button type="submit">Register on-chain</button>
-</form>
+<div class="issue-layout">
+  <form method="post" class="card" id="issue-form" enctype="multipart/form-data" novalidate>
+    <div class="card__head">
+      <h2>Diploma details</h2>
+      <span class="card__hint">All fields are required</span>
+    </div>
+    {% set labels = {
+      'diplomaNumber': ('Diploma number', 'UP-FIEK-2025-00123'),
+      'holder': ('Full name', 'Arta Krasniqi'),
+      'institution': ('Institution', 'Universiteti i Prishtinës'),
+      'faculty': ('Faculty', 'Fakulteti i Inxhinierisë Elektrike dhe Kompjuterike'),
+      'program': ('Program', 'Inxhinieri Kompjuterike'),
+      'degree': ('Degree', ''),
+      'graduationDate': ('Graduation date', ''),
+      'grade': ('Average grade', '8.7'),
+    } %}
+    <div class="grid">
+      {% for name in fields %}
+        {% set label, example = labels[name] %}
+        <label>
+          {{ label }}
+          {% if name == 'degree' %}
+            <select name="degree" required>
+              {% for deg in degrees %}<option {{ 'selected' if form.get('degree') == deg }}>{{ deg }}</option>{% endfor %}
+            </select>
+          {% elif name == 'graduationDate' %}
+            <input type="date" name="graduationDate" value="{{ form.get(name, '') }}" required>
+          {% elif name == 'grade' %}
+            <input type="text" name="grade" value="{{ form.get(name, '') }}" placeholder="{{ example }}"
+                   inputmode="decimal" pattern="(6|7|8|9)([.,][0-9]{1,2})?|10([.,]0{1,2})?" required>
+            <small class="field-help">From 6.0 to 10.0</small>
+          {% else %}
+            <input type="text" name="{{ name }}" value="{{ form.get(name, '') }}" placeholder="{{ example }}" required>
+          {% endif %}
+        </label>
+      {% endfor %}
+    </div>
+    <div class="form-footer">
+      <p class="card__note">Check the details carefully: after issuing they cannot be changed.</p>
+      <button type="submit" id="issue-btn">Issue diploma</button>
+    </div>
+  </form>
 
-{% if diplomas %}
-<h2>Issued diplomas</h2>
-<table>
-  <thead><tr><th>Student</th><th>Degree</th><th>TAR id</th><th>Status</th></tr></thead>
-  <tbody>
-  {% for tar_id, d in diplomas.items() %}
-    <tr>
-      <td>{{ d.payload.student_name }}</td>
-      <td>{{ d.payload.degree }}</td>
-      <td><a href="{{ url_for('diploma', tar_id=tar_id) }}"><code>{{ tar_id }}</code></a></td>
-      <td><span class="badge {{ 'revoked' if d.revoked else 'valid' }}">{{ 'revoked' if d.revoked else 'valid' }}</span></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% endif %}
+  <aside class="issue-side">
+    <section class="card scan-card" id="scan">
+      <h2>Scan the paper diploma</h2>
+      <p class="card__sub" id="scan-status">Take a photo of the diploma or upload a scan. The details are read from it and filled in for you.</p>
+
+      <div class="scan-drop" id="scan-drop">
+        <img id="scan-preview" alt="Scanned paper diploma" hidden>
+        <div class="scan-drop__empty" id="scan-empty">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg>
+          <span>Drop a photo here</span>
+        </div>
+        <video id="scan-video" playsinline muted hidden></video>
+        <div class="scan-progress" id="scan-progress" hidden><span></span></div>
+      </div>
+
+      <div class="scan__buttons">
+        <button type="button" id="scan-camera">Take photo</button>
+        <label class="button secondary file-button">Upload scan
+          <input type="file" accept="image/*" id="scan-file" hidden>
+        </label>
+        <button type="button" id="scan-capture" hidden>Capture</button>
+        <button type="button" class="ghost" id="scan-cancel" hidden>Cancel</button>
+      </div>
+      {# the scan travels with the form and is kept with the diploma #}
+      <input type="file" name="scan" id="scan-upload" form="issue-form" accept="image/*" hidden>
+    </section>
+
+  </aside>
+</div>
+
+<script>
+  (function () {
+    var form = document.getElementById("issue-form");
+    var btn = document.getElementById("issue-btn");
+
+    // One diploma at a time: lock the button until the system answers.
+    form.addEventListener("submit", function (e) {
+      if (!form.checkValidity()) { e.preventDefault(); form.reportValidity(); return; }
+      if (btn.disabled) { e.preventDefault(); return; }
+      btn.disabled = true;
+      btn.textContent = "Issuing…";
+    });
+    window.addEventListener("pageshow", function () { btn.disabled = false; btn.textContent = "Issue diploma"; });
+
+  })();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+<script src="{{ static_v('js/issue-scan.js') }}" defer></script>
+<script src="{{ static_v('js/fingerprint.js') }}" defer></script>
+<script src="{{ static_v('js/issue-animate.js') }}" defer></script>
 {% endblock %}

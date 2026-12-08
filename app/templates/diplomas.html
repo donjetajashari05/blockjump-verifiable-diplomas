@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Issued diplomas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Issued diplomas</h1>
+    <p class="lead">Every diploma the university has issued. Search, filter by status, and open one to download it or revoke it.</p>
+  </div>
+  <a class="button" href="{{ url_for('issue') }}">Issue a diploma</a>
+</div>
+
+<div class="stats">
+  {% for key, label in [('all', 'All diplomas'), ('valid', 'Valid'), ('revoked', 'Revoked')] %}
+  <a class="stat stat--{{ key }} {{ 'is-active' if status == key }}" data-status="{{ key }}"
+     href="{{ url_for('diplomas', q=q or None, status=None if key == 'all' else key) }}">
+    <span class="stat__value">{{ counts[key] }}</span>
+    <span class="stat__label">{{ label }}</span>
+  </a>
+  {% endfor %}
+</div>
+
+<section class="card">
+  <form class="search" method="get" action="{{ url_for('diplomas') }}" role="search" id="search-form">
+    <label class="search__box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="visually-hidden">Search diplomas</span>
+      <input type="search" name="q" id="search" value="{{ q }}" autocomplete="off"
+             placeholder="Search by name, diploma number, program, faculty or year…">
+    </label>
+    <select name="status" id="status" aria-label="Status">
+      <option value="all" {{ 'selected' if status == 'all' }}>All statuses</option>
+      <option value="valid" {{ 'selected' if status == 'valid' }}>Valid</option>
+      <option value="revoked" {{ 'selected' if status == 'revoked' }}>Revoked</option>
+    </select>
+    <noscript><button type="submit">Search</button></noscript>
+  </form>
+  <p class="search__count" id="search-count" aria-live="polite">
+    {% if q or status != 'all' %}{{ shown|length }} of {{ rows|length }} diplomas{% else %}{{ rows|length }} diploma{{ '' if rows|length == 1 else 's' }}{% endif %}
+  </p>
+
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="issued" id="diploma-table">
+    <thead><tr><th>Name</th><th>Program</th><th>Diploma no.</th><th>Graduated</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for tar_id, d in rows %}
+      {% set link = url_for('diploma', tar_id=tar_id) %}
+      <tr data-href="{{ link }}" data-status="{{ d.status }}"
+          data-search="{% for f in search_fields %}{{ d[f] }} {% endfor %}"
+          {% if (tar_id, d) not in shown %}hidden{% endif %}>
+        <td class="strong">{{ d.holder or '—' }}</td>
+        <td>{{ d.program or '—' }}<small class="sub">{{ d.faculty }}</small></td>
+        <td><code>{{ d.diplomaNumber or '—' }}</code></td>
+        <td>{{ d.graduationDate or '—' }}</td>
+        <td><span class="badge {{ d.status }}">{{ d.status }}</span></td>
+        <td class="right"><a href="{{ link }}">Details</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="empty" id="no-results" {% if shown %}hidden{% endif %}>No diplomas match your search.
+    <a href="{{ url_for('diplomas') }}" id="clear-search">Clear the search</a></p>
+  {% else %}
+  <p class="empty">No diplomas issued yet. <a href="{{ url_for('issue') }}">Issue the first one</a>.</p>
+  {% endif %}
+</section>
+
+<script>
+  // Live filtering while typing; the same rules as the server (every word must match some field).
+  (function () {
+    var input = document.getElementById("search");
+    var select = document.getElementById("status");
+    var rows = Array.prototype.slice.call(document.querySelectorAll("#diploma-table tbody tr"));
+    var count = document.getElementById("search-count");
+    var none = document.getElementById("no-results");
+    var stats = document.querySelectorAll(".stat");
+    var norm = function (s) { return s.toLocaleLowerCase(); };
+
+    function apply() {
+      var words = norm(input.value).split(/\s+/).filter(Boolean);
+      var status = select.value, shown = 0;
+      rows.forEach(function (r) {
+        var text = norm(r.dataset.search);
+        var ok = (status === "all" || r.dataset.status === status) &&
+                 words.every(function (w) { return text.indexOf(w) !== -1; });
+        r.hidden = !ok;
+        if (ok) shown++;
+      });
+      count.textContent = (words.length || status !== "all")
+        ? shown + " of " + rows.length + " diplomas"
+        : rows.length + (rows.length === 1 ? " diploma" : " diplomas");
+      if (none) none.hidden = shown > 0 || rows.length === 0;
+      stats.forEach(function (s) { s.classList.toggle("is-active", s.dataset.status === status); });
+      // keep the address bar in step, so a filtered list can be shared or reloaded
+      var url = new URL(location.href);
+      input.value ? url.searchParams.set("q", input.value) : url.searchParams.delete("q");
+      status !== "all" ? url.searchParams.set("status", status) : url.searchParams.delete("status");
+      history.replaceState(null, "", url);
+    }
+
+    input.addEventListener("input", apply);
+    select.addEventListener("change", apply);
+    document.getElementById("search-form").addEventListener("submit", function (e) { e.preventDefault(); apply(); });
+    stats.forEach(function (s) {
+      s.addEventListener("click", function (e) { e.preventDefault(); select.value = s.dataset.status; apply(); });
+    });
+    var clear = document.getElementById("clear-search");
+    if (clear) clear.addEventListener("click", function (e) { e.preventDefault(); input.value = ""; select.value = "all"; apply(); input.focus(); });
+    rows.forEach(function (row) {
+      row.addEventListener("click", function (e) {
+        if (e.target.closest("a")) return;
+        window.location = row.dataset.href;
+      });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "/" && document.activeElement !== input) { e.preventDefault(); input.focus(); }
+    });
+  })();
+</script>
+{% endblock %}

@@ -28,7 +28,8 @@
   <div class="verdict__time">Checked {{ checked_at }}</div>
 </section>
 
-{% if diploma %}
+{# Without a TAR there is nothing on-chain to compare with. #}
+{% if diploma and status not in ('not_found', 'error') %}
 <div class="result-grid">
 
   <section class="card">
@@ -110,7 +111,8 @@
 
 <script type="application/json" id="diploma-data">{{ diploma | tojson }}</script>
 <script type="application/json" id="chain-sums">{{ (chain_sums or []) | tojson }}</script>
-<script src="{{ url_for('static', filename='js/verify-browser.js') }}" defer></script>
+<script src="{{ static_v('js/fingerprint.js') }}" defer></script>
+<script src="{{ static_v('js/verify-browser.js') }}" defer></script>
 {% endif %}
 
 <p class="result-actions"><a href="{{ url_for('verify_form', tar_id=tar_id) }}">Verify another diploma</a></p>

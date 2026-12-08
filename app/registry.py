@@ -4,12 +4,14 @@ The registry hashes the request body exactly as it receives it, so the diploma i
 sent in its JCS canonical form: then the on-chain checksum equals SHA-256(JCS(diploma)).
 """
 import os
+from urllib.parse import urlparse
 
 import requests
 
 from app.verify import canonical
 
 REGISTRY_URL = os.getenv("REGISTRY_URL", "http://localhost:6060/api/v1/TAR").rstrip("/")
+REGISTRY_PORT = urlparse(REGISTRY_URL).port or 80
 TIMEOUT = 30  # registering deploys a contract and waits for the receipt
 HEADERS = {"Content-Type": "application/json"}
 
@@ -22,17 +24,44 @@ class NotFound(RegistryError):
     """No TAR (or TAR version) with this id."""
 
 
+class Unreachable(RegistryError):
+    """The registry did not answer at all (not running, or timed out)."""
+
+
+def _error_text(resp) -> str:
+    """First line of the registry's error body (DCAP.Web returns a .NET stack trace)."""
+    text = (resp.text or "").strip()
+    first = text.splitlines()[0] if text else resp.reason
+    if "being used by another process" in first:
+        return ("the system cannot open its data file. Close TARReceipts.csv "
+                "if it is open in Excel or another program, then try again.")
+    return first[:300]
+
+
 def _request(method, path="", **kwargs):
     url = f"{REGISTRY_URL}{path}"
     try:
         resp = requests.request(method, url, timeout=TIMEOUT, **kwargs)
+    except requests.Timeout as exc:
+        raise Unreachable("The diploma system took too long to answer, so nothing was saved. Try again in a moment. "
+                            "(Check that the blockchain is running on port 8545.)") from exc
     except requests.RequestException as exc:
-        raise RegistryError(f"Registry is not reachable at {REGISTRY_URL} (is it running?)") from exc
+        raise Unreachable("The diploma system is offline, so nothing was saved. Try again in a moment. "
+                            f"(The Registry is not running on port {REGISTRY_PORT}: start scripts/start-registry.ps1.)") from exc
     if resp.status_code == 404:
         raise NotFound(path)
     if resp.status_code >= 400:
-        raise RegistryError(f"Registry {method} {path} -> {resp.status_code}: {resp.text[:300]}")
+        raise RegistryError(f"The diploma system reported an error ({resp.status_code}): {_error_text(resp)}")
     return resp.json()
+
+
+def ping() -> bool:
+    """True when something answers on the Registry's port (any HTTP status counts)."""
+    try:
+        requests.get(REGISTRY_URL, timeout=1.5)
+        return True
+    except requests.RequestException:
+        return False
 
 
 def create_tar(diploma: dict) -> dict:
