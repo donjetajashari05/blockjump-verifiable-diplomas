@@ -97,9 +97,11 @@ def make_pdf(payload: dict, tar_id: str, checksum: str, verify_url: str, qr_png:
     pdf.set_xy(W - 66, H - 30)
     pdf.cell(50, 4, "Scan to verify", align="C")
     pdf.set_draw_color(220, 224, 230)
-    pdf.line(24, H - 44, W - 72, H - 44)
+    pdf.line(24, H - 48, W - 72, H - 48)
     rows = [("Verification ID", tar_id), ("Check online", verify_url)]
-    y = H - 40
+    if payload.get("accreditation"):
+        rows.append(("Accredited by", f"KAA · {payload['accreditation']}"))
+    y = H - 45
     for label, value in rows:
         pdf.set_xy(24, y)
         pdf.set_font(sans, "", 8)

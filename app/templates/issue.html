@@ -4,12 +4,28 @@
 <div class="page-head">
   <div>
     <h1>Issue a diploma</h1>
-    <p class="lead">Scan the paper diploma or fill in the form. Once issued, the diploma is secured and gets its own QR code. It can no longer be changed, only revoked.</p>
+    <p class="lead">Scan the paper diploma or fill in the form. You issue diplomas as <strong>{{ account.institution }}</strong>: only diplomas of your own institution can be issued, and each is linked to its KAA accreditation.</p>
   </div>
 </div>
 
+{% if reset %}<div class="flash error">The KAA accreditations are no longer on the blockchain (it was probably reset). Run <code>python scripts/seed_accreditations.py</code>.</div>{% endif %}
+
+{# the signed-in institution; issue-accreditation.js fills in its accreditation and any mismatch with the scan #}
+<section class="inst-card" id="inst-card" data-state="empty" aria-live="polite">
+  <div class="inst-card__code" id="inst-code">?</div>
+  <div class="inst-card__body">
+    <span class="inst-card__label">Issuing institution</span>
+    <strong id="inst-name">{{ account.institution }}</strong>
+    <small id="inst-detail">Only institutions accredited by the KAA can issue diplomas.</small>
+  </div>
+  <span class="pill" id="inst-pill" hidden></span>
+</section>
+
 <div class="issue-layout">
   <form method="post" class="card" id="issue-form" enctype="multipart/form-data" novalidate>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {# the institution printed on the scanned paper diploma; the server refuses another institution's diploma #}
+    <input type="hidden" name="paperInstitution" id="paper-institution" value="">
     <div class="card__head">
       <h2>Diploma details</h2>
       <span class="card__hint">All fields are required</span>
@@ -35,12 +51,19 @@
             </select>
           {% elif name == 'graduationDate' %}
             <input type="date" name="graduationDate" value="{{ form.get(name, '') }}" required>
+          {% elif name == 'institution' %}
+            {# fixed by the sign-in: the server ignores what is sent here #}
+            <input type="text" name="institution" value="{{ account.institution }}" readonly class="locked"
+                   aria-describedby="institution-help">
+            <small class="field-help" id="institution-help">From your account. Sign in as another institution to issue its diplomas.</small>
           {% elif name == 'grade' %}
             <input type="text" name="grade" value="{{ form.get(name, '') }}" placeholder="{{ example }}"
                    inputmode="decimal" pattern="(6|7|8|9)([.,][0-9]{1,2})?|10([.,]0{1,2})?" required>
             <small class="field-help">From 6.0 to 10.0</small>
           {% else %}
-            <input type="text" name="{{ name }}" value="{{ form.get(name, '') }}" placeholder="{{ example }}" required>
+            <input type="text" name="{{ name }}" value="{{ form.get(name, '') }}" placeholder="{{ example }}" required
+                   {% if name == 'program' %}list="accredited-programs" autocomplete="off"{% endif %}>
+            {% if name == 'program' %}<small class="field-help" id="program-help">Only programs in the institution's accreditation</small>{% endif %}
           {% endif %}
         </label>
       {% endfor %}
@@ -78,6 +101,18 @@
       <input type="file" name="scan" id="scan-upload" form="issue-form" accept="image/*" hidden>
     </section>
 
+    <section class="card">
+      <h2>Checked before issuing</h2>
+      <ul class="prechecks" id="prechecks">
+        <li data-check="paper">The paper diploma is from your institution</li>
+        <li data-check="exists">Your institution has a KAA accreditation, and it matches the blockchain</li>
+        <li data-check="valid">The accreditation is valid today</li>
+        <li data-check="program">The program is in the accreditation</li>
+        <li data-check="number">The diploma number was not issued before</li>
+      </ul>
+      <p class="card__note">The server checks all of this again before anything is registered.</p>
+    </section>
+
   </aside>
 </div>
 
@@ -98,7 +133,12 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+<datalist id="accredited-programs"></datalist>
+<script type="application/json" id="accreditations-data">{{ accreditations | tojson }}</script>
+<script type="application/json" id="issued-numbers">{{ issued_numbers | tojson }}</script>
+<script type="application/json" id="own-names">{{ own_names | tojson }}</script>
 <script src="{{ static_v('js/issue-scan.js') }}" defer></script>
+<script src="{{ static_v('js/issue-accreditation.js') }}" defer></script>
 <script src="{{ static_v('js/fingerprint.js') }}" defer></script>
 <script src="{{ static_v('js/issue-animate.js') }}" defer></script>
 {% endblock %}

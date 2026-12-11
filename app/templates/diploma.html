@@ -28,6 +28,8 @@
 </section>
 {% endif %}
 
+{% include "_diploma_card.html" %}
+
 <div class="diploma-layout">
   <div class="diploma-main">
     <section class="card certificate-card">
@@ -55,6 +57,7 @@
         <dd class="copy-row"><code id="tar-id">{{ tar_id }}</code>
           <button type="button" class="ghost small" data-copy="tar-id">Copy</button></dd>
         <dt>Status</dt><dd><span class="badge {{ 'revoked' if revoked else 'valid' }}">{{ 'Revoked' if revoked else 'Valid' }}</span></dd>
+        {% if d.accreditation %}<dt>Accredited by</dt><dd>Kosovo Accreditation Agency · <code title="{{ d.accreditation }}">urn:tar:…:{{ d.accreditation.rsplit(':', 1)[-1][:6] }}…{{ d.accreditation[-4:] }}</code></dd>{% endif %}
         <dt>Issued</dt><dd>{{ issued.at | datetime }}</dd>
         {% if revoked %}<dt>Revoked</dt><dd>{{ revocation.at | datetime }} · {{ d.reason or 'no reason given' }}</dd>{% endif %}
       </dl>
@@ -103,6 +106,7 @@
       <h2>Revoke this diploma</h2>
       <p class="card__sub">Only if the diploma must no longer be valid. Nothing is deleted: anyone who checks it will see that it was revoked and why.</p>
       <form method="post" action="{{ url_for('revoke', tar_id=tar_id) }}" id="revoke-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
         <label>Reason (required)
           <input type="text" name="reason" placeholder="e.g. plagiarism confirmed by the ethics committee" required maxlength="200">
         </label>

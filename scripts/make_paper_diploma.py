@@ -24,6 +24,11 @@ SAMPLES = [
     {"diplomaNumber": "UBT-SHKI-2025-00042", "holder": "Blerta Gashi", "institution": "UBT",
      "faculty": "Shkenca Kompjuterike dhe Inxhinieri", "program": "Shkenca Kompjuterike", "degree": "Master",
      "graduationDate": "2025-09-30", "grade": "9.2"},
+    # Not accredited by the KAA: /issue refuses it; scripts/register_fake_diploma.py registers it
+    # straight on the Registry, like an attacker would, for the "Issuer is not accredited" demo.
+    {"diplomaNumber": "UF-2025-00999", "holder": "Besnik Morina", "institution": "Universiteti Fals",
+     "faculty": "Fakulteti i Shkencave Kompjuterike", "program": "Shkenca Kompjuterike", "degree": "Bachelor",
+     "graduationDate": "2025-06-30", "grade": "9.9"},
 ]
 
 

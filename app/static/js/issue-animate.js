@@ -31,6 +31,9 @@
       d[f] = v;
     });
     d.status = "valid";
+    // the server adds the link to the institution's KAA accreditation (main.build_diploma)
+    const acc = window.accreditationFor ? window.accreditationFor(d.institution) : null;
+    if (acc) d.accreditation = acc;
     return d;
   }
 
@@ -168,6 +171,12 @@
     if (String(res.checksum).toLowerCase() === hash) {
       final("✓ Registered on the blockchain – fingerprints match", true);
       await new Promise((r) => setTimeout(r, 1200));
+      // the diploma page may take a moment: say so, and give a link in case it does not open
+      const opening = el("p", "chain-opening", "Opening the diploma page… ");
+      const link = el("a", "", "Open it now");
+      link.href = res.redirect;
+      opening.append(link);
+      panel.querySelector(".chain-card").append(opening);
       window.location.href = res.redirect;
     } else {
       // Must never happen: the browser and the Registry hashed different bytes.

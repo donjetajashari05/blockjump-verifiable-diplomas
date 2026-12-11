@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Accredited institutions{% endblock %}
+{% block portal %}KAA portal{% endblock %}
+{% block body_class %}kaa{% endblock %}
+{% block content %}
+{% set state_label = {'accredited': ('Accredited', 'valid'), 'revoked': ('Revoked', 'revoked'),
+                      'expired': ('Expired', 'revoked'), 'not_yet_valid': ('Not yet valid', 'neutral'),
+                      'missing': ('Missing on chain', 'revoked'), 'tampered': ('Does not match chain', 'revoked'),
+                      'invalid': ('Not an accreditation', 'revoked'), 'error': ('Could not check', 'neutral')} %}
+
+{% if reset %}
+<div class="flash error">{{ reset_hint }}</div>
+{% endif %}
+
+<div class="page-head">
+  <div>
+    <h1>Accredited institutions</h1>
+    <p class="lead">The Kosovo Accreditation Agency registers each accredited institution as a TAR. Only institutions on this list can issue diplomas, and every diploma points to its institution's accreditation.</p>
+  </div>
+</div>
+
+<div class="issue-layout">
+  <form method="post" class="card" id="acc-form" novalidate>
+    <input type="hidden" name="csrf" value="{{ kaa_csrf() }}">
+    <div class="card__head">
+      <div><h2>Register an accreditation</h2>
+        <p class="card__sub" style="margin:2px 0 0">Fill in from the KAA decision. All fields are required.</p></div>
+    </div>
+    <div class="grid">
+      <label class="span-2">Institution
+        <input type="text" name="institution" value="{{ form.get('institution', '') }}" placeholder="Universiteti i Prishtinës" required>
+      </label>
+      <label>Short code
+        <input type="text" name="code" value="{{ form.get('code', '') }}" placeholder="UP" maxlength="12" required>
+      </label>
+      <label>KAA decision no.
+        <input type="text" name="decision" value="{{ form.get('decision', '') }}" placeholder="Decision number" required>
+      </label>
+      <label>Valid from
+        <input type="date" name="validFrom" value="{{ form.get('validFrom', '') }}" required>
+      </label>
+      <label>Valid until
+        <input type="date" name="validUntil" value="{{ form.get('validUntil', '') }}" required>
+      </label>
+      <label class="span-2">Accredited programs <span class="optional">· one per line, or separated by commas</span>
+        <textarea name="programs" rows="4" placeholder="Inxhinieri Kompjuterike&#10;Telekomunikacion&#10;Ekonomi&#10;Juridik" required>{{ form.get('programs_text', '') }}</textarea>
+      </label>
+    </div>
+    <div class="form-footer">
+      <p class="card__note">Creates a TAR of type "Accreditation". It can be revoked later, like a diploma.</p>
+      <button type="submit" id="acc-btn">Register accreditation</button>
+    </div>
+  </form>
+
+  <aside class="issue-side">
+    <section class="code-card">
+      <div class="code-card__head"><h2>What gets registered</h2><span>POST /api/v1/TAR</span></div>
+      <pre id="acc-preview"></pre>
+      <p>Its TAR ID goes into every diploma as "accreditation".</p>
+    </section>
+  </aside>
+</div>
+
+<section class="card">
+  <div class="card__head">
+    <h2>Registered accreditations</h2>
+    <span class="card__hint">Revoking blocks new diplomas from that institution</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="issued">
+    <thead><tr><th>Institution</th><th>Valid until</th><th>TAR</th><th>Status</th><th class="right">Action</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set d = r.data %}
+      {% set label, cls = state_label[r.state] %}
+      <tr>
+        <td class="strong">{{ d.institution or r.meta.institution }}
+          <small class="sub">{% if d.programs %}{{ d.programs|length }} accredited program{{ '' if d.programs|length == 1 else 's' }} · {% endif %}{{ d.code or r.meta.code }}</small></td>
+        <td>{{ d.validUntil or '—' }}</td>
+        <td><code title="{{ r.id }}">urn:tar:…:{{ r.id.rsplit(':', 1)[-1][:6] }}…{{ r.id[-4:] }}</code></td>
+        <td><span class="badge {{ cls }}">{{ label }}{% if r.state == 'revoked' %} · v{{ r.version }}{% endif %}</span>
+          {% if r.state == 'revoked' and r.reason %}<small class="sub">{{ r.reason }}</small>{% endif %}</td>
+        <td class="right">
+          {% if r.state in ('accredited', 'not_yet_valid', 'expired') %}
+          <button type="button" class="danger small" data-revoke="{{ url_for('revoke_accreditation', tar_id=r.id) }}"
+                  data-name="{{ d.institution }}">Revoke</button>
+          {% else %}
+          <button type="button" class="ghost small" disabled>{{ 'Revoked' if r.state == 'revoked' else '—' }}</button>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No accreditations yet. Register the first one above, or run <code>python scripts/seed_accreditations.py</code>.</p>
+  {% endif %}
+</section>
+
+<dialog class="confirm" id="acc-revoke" aria-labelledby="acc-revoke-title">
+  <form method="post" id="acc-revoke-form">
+    <input type="hidden" name="csrf" value="{{ kaa_csrf() }}">
+    <div class="confirm__icon" aria-hidden="true">!</div>
+    <h2 id="acc-revoke-title">Revoke the accreditation?</h2>
+    <p><strong id="acc-revoke-name"></strong> will no longer be able to issue diplomas.</p>
+    <label class="confirm__field">Reason (required)
+      <input type="text" name="reason" required maxlength="200" placeholder="e.g. conditions of the accreditation not met">
+    </label>
+    <ul class="confirm__list">
+      <li>Diplomas issued before today stay authentic; checking them shows that the accreditation was revoked since.</li>
+      <li>Nothing is deleted, but this <strong>cannot be undone</strong>.</li>
+    </ul>
+    <div class="confirm__actions">
+      <button type="button" class="ghost" id="acc-revoke-cancel">Cancel</button>
+      <button type="submit" class="danger-solid">Yes, revoke</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  (function () {
+    // live preview of the JSON that will be registered
+    var form = document.getElementById("acc-form");
+    var pre = document.getElementById("acc-preview");
+    function programs(text) {
+      var seen = {}, out = [];
+      text.replace(/,/g, "\n").split("\n").forEach(function (p) {
+        p = p.trim().replace(/\s+/g, " ");
+        if (p && !seen[p.toLowerCase()]) { seen[p.toLowerCase()] = 1; out.push(p); }
+      });
+      return out;
+    }
+    function render() {
+      var f = form.elements;
+      pre.textContent = JSON.stringify({
+        type: "Accreditation", accreditor: {{ kaa_name | tojson }},
+        institution: f.institution.value.trim(), code: f.code.value.trim().toUpperCase(),
+        decision: f.decision.value.trim(), validFrom: f.validFrom.value, validUntil: f.validUntil.value,
+        programs: programs(f.programs.value), status: "valid"
+      }, null, 2);
+    }
+    form.addEventListener("input", render);
+    render();
+    form.addEventListener("submit", function (e) {
+      if (!form.checkValidity()) { e.preventDefault(); form.reportValidity(); return; }
+      var b = document.getElementById("acc-btn"); b.disabled = true; b.textContent = "Registering…";
+    });
+
+    // revoke with a reason
+    var dlg = document.getElementById("acc-revoke");
+    var rf = document.getElementById("acc-revoke-form");
+    document.querySelectorAll("[data-revoke]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        rf.action = b.dataset.revoke;
+        document.getElementById("acc-revoke-name").textContent = b.dataset.name;
+        rf.reason.value = "";
+        dlg.showModal();
+        rf.reason.focus();
+      });
+    });
+    document.getElementById("acc-revoke-cancel").addEventListener("click", function () { dlg.close(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+  })();
+</script>
+{% endblock %}

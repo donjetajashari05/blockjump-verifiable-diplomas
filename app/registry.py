@@ -4,6 +4,7 @@ The registry hashes the request body exactly as it receives it, so the diploma i
 sent in its JCS canonical form: then the on-chain checksum equals SHA-256(JCS(diploma)).
 """
 import os
+import threading
 from urllib.parse import urlparse
 
 import requests
@@ -14,6 +15,10 @@ REGISTRY_URL = os.getenv("REGISTRY_URL", "http://localhost:6060/api/v1/TAR").rst
 REGISTRY_PORT = urlparse(REGISTRY_URL).port or 80
 TIMEOUT = 30  # registering deploys a contract and waits for the receipt
 HEADERS = {"Content-Type": "application/json"}
+
+# The Registry does not accept parallel registrations (and the dev server is threaded):
+# every POST/PUT, for diplomas and for accreditations, holds this lock.
+LOCK = threading.Lock()
 
 
 class RegistryError(Exception):

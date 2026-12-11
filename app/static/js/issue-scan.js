@@ -137,11 +137,15 @@
   function fill(found) {
     form.querySelectorAll(".autofilled").forEach((el) => el.classList.remove("autofilled"));
     Object.entries(found).forEach(([name, value]) => {
-      const el = form.elements[name];
+      // The institution field is fixed by the sign-in: what the scan reads goes to
+      // paperInstitution, and issue-accreditation.js checks that it is the same institution.
+      const el = name === "institution" && form.elements.paperInstitution
+        ? form.elements.paperInstitution : form.elements[name];
       if (!el) return;
       el.value = value;
       el.classList.add("autofilled");
     });
+    if (window.onIssueFormFilled) window.onIssueFormFilled();  // institution card + pre-checks
     return Object.keys(found).length;
   }
 

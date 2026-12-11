@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%230c1b33'/%3E%3Cpath d='m7.5 12.5 3 3 6-7' fill='none' stroke='%237cc4ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ static_v('css/style.css') }}">
 </head>
-<body>
+<body class="{% block body_class %}{{ 'kaa' if role == 'kaa' }}{% endblock %}">
   <header class="site-header">
     <div class="site-header__inner">
       <a class="brand" href="{{ url_for('index') }}">
@@ -16,23 +16,41 @@
           <path d="m10 16.5 4 4 8-9"/>
         </svg>
         <span class="brand__name">DiplomaCheck</span>
-        <span class="brand__pill">{% block portal %}University portal{% endblock %}</span>
+        <span class="brand__pill">{% block portal %}{{ {'university': 'University portal', 'kaa': 'KAA portal'}.get(role, 'Public verification') }}{% endblock %}</span>
       </a>
       <nav class="site-nav">
+        {% block nav %}
+        {# each role sees only its own pages; checking a diploma is open to everyone #}
+        {% if role == 'university' %}
         <a href="{{ url_for('issue') }}" class="{{ 'active' if request.endpoint == 'issue' }}">Issue</a>
         <a href="{{ url_for('diplomas') }}" class="{{ 'active' if request.endpoint in ('diplomas', 'diploma') }}">Issued diplomas</a>
-        <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('verify_form', 'verify_qr') }}">Verify</a>
+        {% elif role == 'kaa' %}
+        <a href="{{ url_for('accreditations') }}" class="{{ 'active' if request.endpoint == 'accreditations' }}">Accreditations</a>
+        {% endif %}
+        <a href="{{ url_for('verify_form') }}" class="{{ 'active' if request.endpoint in ('index', 'verify_form', 'verify_qr') }}">Verify</a>
+        {% endblock %}
         <button type="button" class="help-btn" id="help-open" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.8"/><circle cx="12" cy="17.2" r=".6"/></svg>
           Help
         </button>
+        {% if account %}
+        <form method="post" action="{{ url_for('logout') }}" class="account">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <span class="account__name" title="Signed in as {{ account.institution }}">{{ account.code }}</span>
+          <button type="submit" class="nav-link">Sign out</button>
+        </form>
+        {% elif request.endpoint != 'login' %}
+        <a href="{{ url_for('login') }}" class="signin-btn">Sign in</a>
+        {% endif %}
       </nav>
     </div>
   </header>
 
   {# Help Center: opens over any page; the section for the current page opens first #}
   {% set help_topic = {'issue': 'issue', 'diplomas': 'dashboard', 'diploma': 'after',
-                       'verify_form': 'verify', 'verify_qr': 'verify'}.get(request.endpoint, 'start') %}
+                       'verify_form': 'verify', 'verify_qr': 'verify', 'accreditations': 'kaa',
+                       'kaa_login': 'kaa', 'index': 'verify',
+                       'login': 'kaa' if request.args.get('role') == 'kaa' else 'issue'}.get(request.endpoint, 'start') %}
   <dialog class="help" id="help" aria-labelledby="help-title" data-topic="{{ help_topic }}">
     <div class="help__head">
       <div>
@@ -87,6 +105,15 @@
           <li>Or open <strong>Verify</strong>, upload the PDF the candidate sent and enter the verification ID.</li>
         </ul>
         <p>The result is one of three: <span class="chip chip--ok">✓ Authentic</span> <span class="chip chip--bad">✕ Altered</span> <span class="chip chip--warn">! Revoked</span>. If even one letter or the grade was changed, the check fails.</p>
+      </details>
+      <details data-topic="kaa">
+        <summary>Who checks that the university is real? (KAA accreditation)</summary>
+        <p>The <strong>Kosovo Accreditation Agency (KAA)</strong> registers every accredited institution, with its accredited programs and dates, in its own portal. Each diploma is linked to its institution's accreditation when it is issued, so a check shows two things: the diploma was not changed, and it was issued by an institution the KAA accredited for that program.</p>
+        <ul>
+          <li>An institution without an accreditation, or a program outside it, cannot issue diplomas.</li>
+          <li>If the KAA revokes an accreditation, new diplomas are blocked. Diplomas issued before stay authentic and show that the accreditation was revoked since.</li>
+          <li>A diploma from an institution that is not on the KAA's list is shown as <span class="chip chip--bad">✕ Not accredited</span>, even if nothing in it was changed.</li>
+        </ul>
       </details>
       <details data-topic="problems">
         <summary>Something does not work</summary>

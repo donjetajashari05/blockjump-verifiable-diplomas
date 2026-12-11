@@ -34,11 +34,13 @@ def _history_entry(tar: dict) -> dict:
     }
 
 
-def verify(tar_id: str, diploma: dict = None) -> dict:
+def verify(tar_id: str, diploma: dict = None, check_trust: bool = True) -> dict:
     """Check a diploma against every version of its TAR.
 
     diploma=None (QR link): the diploma registered as version 1 is checked.
-    status: valid | tampered | revoked | not_found | error
+    status: valid | tampered | revoked | not_found | error, and with the KAA chain of trust
+    (check_trust, see app/accreditation.py): not_accredited | accredited_then_revoked |
+    accreditation_unknown. check_trust=False checks a TAR on its own (used for accreditations).
 
     The checksums are read straight from the smart contract, so the Registry is only
     trusted for the JSON, and that JSON is itself checked against the contract.
@@ -54,7 +56,7 @@ def verify(tar_id: str, diploma: dict = None) -> dict:
     try:
         history = registry.get_history(tar_id)
     except registry.NotFound:
-        return {**result, "status": "not_found", "message": "No diploma with this TAR ID was found in the Registry."}
+        return {**result, "status": "not_found", "message": "No diploma with this verification ID was found."}
     except registry.RegistryError as exc:
         return {**result, "status": "error", "message": str(exc)}
 
@@ -69,6 +71,12 @@ def verify(tar_id: str, diploma: dict = None) -> dict:
     except chain.ChainError as exc:
         sums = registry_sums
         result["chain_error"] = str(exc)
+
+    # What the Registry holds for this TAR, already checked against the smart contract above
+    # (or only against the Registry's checksums when the chain is unreachable). The UV lamp on
+    # the result page shows these values; they never come from the uploaded document.
+    result["registered"] = history[0].get("data") or {}
+    result["latest_data"] = history[-1].get("data") or {}
 
     if diploma is None:
         diploma = history[0]["data"]
@@ -90,6 +98,17 @@ def verify(tar_id: str, diploma: dict = None) -> dict:
 
     latest_data = history[-1].get("data") or {}
     if latest_data.get("status") == "revoked":
-        return {**result, "status": "revoked", "message": "The university has revoked this diploma.",
-                "reason": latest_data.get("revocationReason"), "revoked_at": latest_data.get("revokedAt")}
-    return {**result, "status": "valid", "message": "The diploma is authentic and unchanged."}
+        result = {**result, "status": "revoked", "message": "The university has revoked this diploma.",
+                  "reason": latest_data.get("revocationReason"), "revoked_at": latest_data.get("revokedAt")}
+    else:
+        result = {**result, "status": "valid", "message": "The diploma is authentic and unchanged."}
+    if not check_trust:
+        return result
+
+    # The diploma itself is genuine: now check who issued it (KAA -> accreditation -> diploma).
+    from app import accreditation
+    trust = accreditation.check_chain(diploma, fingerprint_ok=True)
+    result["trust"] = trust
+    if result["status"] == "valid" and trust["status"] != "ok":
+        result.update(status=trust["status"], message=trust["message"])
+    return result

@@ -4,19 +4,30 @@
 {% block content %}
 {% set d = diploma or {} %}
 {% set issuer = d.institution or inst.name or 'an unknown institution' %}
-{% set icons = {'valid': '✓', 'revoked': '!', 'tampered': '✕', 'not_found': '✕', 'error': '✕'} %}
-{% set titles = {'valid': 'Diploma is authentic', 'tampered': 'Diploma has been altered',
+{% set trusted = trust and trust.status == 'ok' %}
+{% set icons = {'valid': '✓', 'revoked': '!', 'tampered': '✕', 'not_found': '✕', 'error': '✕',
+                'not_accredited': '✕', 'accredited_then_revoked': '!', 'accreditation_unknown': '!'} %}
+{% set titles = {'valid': 'Authentic diploma from an accredited institution' if trusted else 'Diploma is authentic',
+                 'tampered': 'Diploma has been altered',
                  'revoked': 'Diploma has been revoked', 'not_found': 'Diploma not found',
-                 'error': 'Verification could not be completed'} %}
+                 'error': 'Verification could not be completed',
+                 'not_accredited': 'Issuer is not accredited',
+                 'accredited_then_revoked': 'Authentic · accredited when issued, revoked since',
+                 'accreditation_unknown': 'Authentic · accreditation unknown'} %}
+{# colour of the verdict: the new statuses reuse the red / amber styles #}
+{% set vclass = {'not_accredited': 'tampered', 'accredited_then_revoked': 'revoked',
+                 'accreditation_unknown': 'revoked'}.get(status, status) %}
 
 <div class="result">
 
-<section class="verdict verdict--{{ status }}" id="verdict" aria-live="polite">
+<section class="verdict verdict--{{ vclass }}" id="verdict" aria-live="polite">
   <div class="verdict__icon" aria-hidden="true">{{ icons[status] }}</div>
   <div class="verdict__body">
     <h1 class="verdict__title">{{ titles[status] }}</h1>
     <p class="verdict__sub">
-      {% if status == 'valid' %}
+      {% if status == 'valid' and trusted %}
+        Not changed since it was issued, and issued by {{ issuer }}, accredited by the KAA.
+      {% elif status == 'valid' %}
         Issued by {{ issuer }} · version {{ matched_version }} · not revoked
       {% elif status == 'revoked' %}
         Issued by {{ issuer }} · revoked {{ revoked_at | nicedate }} · reason: {{ reason or 'not given' }}
@@ -27,6 +38,47 @@
   </div>
   <div class="verdict__time">Checked {{ checked_at }}</div>
 </section>
+
+{% if card %}{% include "_diploma_card.html" %}{% endif %}
+
+{% if trust %}
+{% set mark = {'ok': '✓', 'fail': '✕', 'warn': '!', 'skip': '–'} %}
+{% set acc = trust.accreditation or {} %}
+<section class="card trust">
+  <h2>Chain of trust</h2>
+  <p class="card__sub">Each link is a TAR on the blockchain. The diploma is trusted only if every link holds.</p>
+  <div class="trust__chain">
+    <div class="trust__link trust__link--{{ trust.links.root }}">
+      <span class="trust__tag">Root</span><span class="trust__mark">{{ mark[trust.links.root] }}</span>
+      <strong>Kosovo Accreditation Agency</strong>
+      <small>{{ 'Known issuer of accreditations' if trust.links.root == 'ok' else 'This issuer is not on the KAA list' if trust.links.root == 'fail' else 'Not checked' }}</small>
+      <code>KAA list · configured in the app</code>
+    </div>
+    <span class="trust__arrow" aria-hidden="true">→</span>
+    <div class="trust__link trust__link--{{ trust.links.accreditation }}">
+      <span class="trust__tag">Accreditation</span><span class="trust__mark">{{ mark[trust.links.accreditation] }}</span>
+      <strong>{{ acc.institution or d.institution or '—' }}</strong>
+      <small>{% if acc.state == 'revoked' %}Revoked {{ acc.revokedAt }}{% elif acc.validUntil %}Valid until {{ acc.validUntil }}{% elif not d.accreditation %}No accreditation link{% else %}Not a KAA accreditation{% endif %}</small>
+      <code>{% if d.accreditation %}urn:tar:…:{{ d.accreditation.rsplit(':', 1)[-1][:6] }}…{{ d.accreditation[-4:] }}{% else %}—{% endif %}</code>
+    </div>
+    <span class="trust__arrow" aria-hidden="true">→</span>
+    <div class="trust__link trust__link--{{ trust.links.diploma }}">
+      <span class="trust__tag">Diploma</span><span class="trust__mark">{{ mark[trust.links.diploma] }}</span>
+      <strong>{{ d.holder or '—' }}</strong>
+      <small>{{ 'Fingerprint matches' if trust.links.diploma == 'ok' else 'Fingerprint does not match' }}</small>
+      <code>urn:tar:…:{{ tar_id.rsplit(':', 1)[-1][:6] }}…{{ tar_id[-4:] }}</code>
+    </div>
+  </div>
+
+  <h3 class="trust__checks-title">Checks</h3>
+  <ul class="trust__checks">
+    {% for c in trust.checks %}
+    <li class="check check--{{ c.state }}"><span class="check__mark" aria-hidden="true">{{ mark[c.state] }}</span>
+      <div><strong>{{ c.title }}</strong><small>{{ c.detail }}</small></div></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {# Without a TAR there is nothing on-chain to compare with. #}
 {% if diploma and status not in ('not_found', 'error') %}
@@ -46,6 +98,7 @@
       <dt>Institution</dt><dd>{{ d.institution or '—' }}</dd>
       <dt>Graduated</dt><dd>{{ (d.graduationDate or d.graduation_date) | nicedate }}</dd>
       <dt>Grade</dt><dd class="strong" id="grade-value">{{ d.grade or '—' }}</dd>
+      {% if d.accreditation %}<dt>Accreditation</dt><dd><code>{{ d.accreditation }}</code></dd>{% endif %}
     </dl>
   </section>
 

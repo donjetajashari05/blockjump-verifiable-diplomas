@@ -1,8 +1,12 @@
-"""Flask routes: issue, verify, revoke diplomas."""
+"""Flask routes. Public: verify (the home page). Signed in as a university: issue, list and
+revoke its own diplomas. Signed in as the KAA: accreditations. See app/accounts.py."""
 import json
+import hmac
 import os
+import re
+import secrets
 import socket
-import threading
+from functools import wraps
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -12,9 +16,9 @@ load_dotenv()  # before importing registry, which reads REGISTRY_URL
 
 import qrcode  # noqa: E402
 from flask import (Flask, Response, abort, flash, jsonify, redirect,  # noqa: E402
-                   render_template, request, send_from_directory, url_for)
+                   render_template, request, send_from_directory, session, url_for)
 
-from app import chain, digital, registry, verify  # noqa: E402
+from app import accounts, accreditation, chain, digital, registry, verify  # noqa: E402
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_FILE = APP_DIR.parent / "data" / "diplomas.json"
@@ -23,7 +27,9 @@ SCAN_DIR = APP_DIR.parent / "data" / "scans"  # photos of paper diplomas (person
 PORT = int(os.getenv("PORT", "5000"))
 
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "dev-only-secret")
+# SECRET_KEY signs the session cookie (the KAA login). Without one in .env a random key is used,
+# so logins simply end when the app restarts; a fixed, guessable default would let anyone forge one.
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # uploads: a diploma PDF is ~100 KB
 
 
@@ -37,9 +43,110 @@ def static_v(filename: str) -> str:
     return url_for("static", filename=filename, v=v)
 
 
+# --- SIGN-IN (universities and the KAA); verification stays public ---
+
+def csrf_token() -> str:
+    """One token per session, checked on every form that changes something."""
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(24)
+    return session["csrf"]
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+app.jinja_env.globals["kaa_csrf"] = csrf_token  # older templates
+
+
+@app.context_processor
+def inject_account():
+    account = session.get("account")
+    return {"account": account, "role": (account or {}).get("role")}
+
+
+def current_account() -> dict:
+    return session.get("account") or {}
+
+
+def _wants_json() -> bool:
+    return request.args.get("format") == "json" or request.headers.get("Accept", "").startswith("application/json")
+
+
+def _safe_next(target: str, default: str) -> str:
+    """Only redirect to a path on this site after signing in."""
+    return target if target and target.startswith("/") and not target.startswith("//") else default
+
+
+def role_required(role: str):
+    """Only a signed-in account of this role ('university' or 'kaa'); POSTs need the CSRF token."""
+    def decorator(view_fn):
+        @wraps(view_fn)
+        def wrapper(*args, **kwargs):
+            if current_account().get("role") != role:
+                if _wants_json():
+                    return jsonify(ok=False, errors=["Your session has ended. Sign in again."]), 401
+                nxt = request.full_path.rstrip("?") if request.method == "GET" else None
+                return redirect(url_for("login", role=role, next=nxt))
+            if request.method == "POST" and not hmac.compare_digest(request.form.get("csrf", ""), csrf_token()):
+                msg = "The form expired. Reload the page and try again."
+                if _wants_json():
+                    return jsonify(ok=False, errors=[msg]), 400
+                flash(msg, "error")
+                return redirect(request.referrer or url_for("index"))
+            return view_fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+university_required = role_required("university")
+kaa_required = role_required("kaa")
+
+
 @app.route("/")
 def index():
-    return redirect(url_for("issue"))
+    """The home page is public: anyone can check a diploma."""
+    return verify_form()
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    role = request.values.get("role", "university")
+    role = role if role in ("university", "kaa") else "university"
+    codes = [(c, accounts.label(c)) for c in accounts.university_codes()]
+    page = lambda status=200: (render_template("login.html", tab=role, codes=codes,  # noqa: E731
+                                               kaa_enabled=accounts.kaa_enabled(),
+                                               code=request.form.get("code", "")), status)
+    if request.method == "GET":
+        return page()
+    if not hmac.compare_digest(request.form.get("csrf", ""), csrf_token()):
+        flash("The form expired. Please try again.", "error")
+        return page(400)
+    password = request.form.get("password", "")
+    if role == "kaa":
+        if not accounts.check_kaa(password):
+            flash("Wrong password." if accounts.kaa_enabled() else "The KAA portal is turned off on this server.",
+                  "error")
+            return page(401)
+        account = {"role": "kaa", "code": "KAA", "institution": accreditation.KAA_NAME}
+        home = url_for("accreditations")
+    else:
+        code = request.form.get("code", "").upper()
+        if not accounts.check_university(code, password):
+            flash("Wrong institution or password.", "error")
+            return page(401)
+        account = accounts.university(code)
+        if not account:
+            flash(f"The KAA has not accredited {code}, so it cannot sign in to issue diplomas.", "error")
+            return page(403)
+        home = url_for("issue")
+    session.clear()
+    session["account"] = account
+    return redirect(_safe_next(request.args.get("next", ""), home))
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("You have signed out.", "info")
+    return redirect(url_for("index"))
 
 
 # --- ISSUER ---
@@ -50,17 +157,19 @@ DIPLOMA_FIELDS = digital.DIPLOMA_FIELDS
 DEGREES = ("Bachelor", "Master", "PhD")
 GRADE_MIN, GRADE_MAX = 6.0, 10.0
 
-# The Registry does not accept parallel registrations, and the dev server is threaded.
-_registry_lock = threading.Lock()
+# The Registry does not accept parallel registrations: one lock for diplomas and accreditations.
+_registry_lock = registry.LOCK
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def build_diploma(form: dict) -> dict:
-    """The exact JSON that is registered as version 1 of the TAR."""
-    return {"type": "Diploma", **{f: form[f] for f in DIPLOMA_FIELDS}, "status": "valid"}
+def build_diploma(form: dict, accreditation_id: str) -> dict:
+    """The exact JSON that is registered as version 1 of the TAR. "accreditation" links it to the
+    institution's KAA accreditation; it is part of the checksum, so it cannot be swapped later."""
+    return {"type": "Diploma", **{f: form[f] for f in DIPLOMA_FIELDS}, "status": "valid",
+            "accreditation": accreditation_id}
 
 
 def validate(form: dict, store: dict) -> list:
@@ -115,6 +224,7 @@ def view(entry: dict) -> dict:
         "versions": versions,
         "reason": entry.get("reason"),
         "scan": entry.get("scan"),
+        "accreditation": p.get("accreditation"),
     }
 
 
@@ -169,8 +279,53 @@ def base_url() -> str:
 
 
 def qr_path(tar_id: str) -> str:
-    # TAR ids contain ':' which Windows does not allow in file names
-    return f"qr/{tar_id.replace(':', '_')}.png"
+    # TAR ids contain ':' which Windows does not allow in file names. The verification page also
+    # builds QR files for ids typed by visitors, so anything but letters, digits, '.', '_', '-'
+    # becomes '_' (no '/' or '\' can reach the file system).
+    return f"qr/{re.sub(r'[^A-Za-z0-9._-]', '_', tar_id)}.png"
+
+
+def diploma_card(payload: dict, tar_id: str, checksum: str, version, state: str, acc: dict = None) -> dict:
+    """Everything the 3D diploma card (_diploma_card.html) shows, for both the university's
+    diploma page and the verification result. state: valid | revoked | tampered | not_accredited.
+    acc: accreditation.summary() of the accreditation the diploma points to, if known."""
+    p = payload or {}
+    brand = institutions.for_diploma(p)
+    institution = p.get("institution", "")
+    initials = "".join(w[0] for w in institution.split() if w[:1].isupper())[:3]
+    accredited = None
+    if p.get("accreditation") or state == "not_accredited":
+        a = acc or {}
+        texts = {"accredited": f"✓ Accredited by KAA · valid until {a.get('validUntil')}",
+                 "revoked": f"KAA accreditation revoked on {a.get('revokedAt') or '—'}",
+                 "expired": f"KAA accreditation expired on {a.get('validUntil')}"}
+        ok = a.get("state") == "accredited" and state != "not_accredited"
+        accredited = {"ok": ok, "text": texts.get(a.get("state")) if a and state != "not_accredited"
+                      else "✕ Not accredited by the KAA"}
+        if accredited["text"] is None:
+            accredited["text"] = "KAA accreditation could not be confirmed"
+    address = tar_id.rsplit(":", 1)[-1]
+    return {
+        "holder": p.get("holder") or p.get("student_name", ""),
+        "institution": institution,
+        "faculty": p.get("faculty", ""),
+        "program": p.get("program") or p.get("field_of_study", ""),
+        "degree": p.get("degree", ""),
+        "grade": p.get("grade", ""),
+        "graduationDate": p.get("graduationDate") or p.get("graduation_date", ""),
+        "diplomaNumber": p.get("diplomaNumber") or p.get("student_id", ""),
+        "tar_id": tar_id,
+        "tar_short": f"urn:tar:…:{address[:6]}…{address[-4:]}" if len(address) > 12 else tar_id,
+        "checksum": checksum or "",
+        "checksum_short": f"{checksum[:10]}…{checksum[-6:]}" if checksum and len(checksum) > 20 else (checksum or "—"),
+        "version": version or 1,
+        "qr": make_qr(tar_id),
+        "state": state,
+        "seal": brand.get("short") or (acc or {}).get("code") or initials or "✓",
+        "color": brand.get("color") or "#0B1F3A",
+        "accredited": accredited,
+        "uid": re.sub(r"[^A-Za-z0-9]", "", address)[-10:] or "card",
+    }
 
 
 def make_qr(tar_id: str) -> str:
@@ -181,19 +336,40 @@ def make_qr(tar_id: str) -> str:
 
 
 def render_issue(form: dict, store: dict, status: int = 200):
-    return render_template("issue.html", form=form, degrees=DEGREES, fields=DIPLOMA_FIELDS), status
+    # The signed-in institution's accreditations (live from the Registry), the ways its name may
+    # be written, and the issued numbers, so the page can pre-check the form; the server checks
+    # everything again on POST.
+    account = current_account()
+    accs = [accreditation.summary(a) for a in accreditation.for_institution(account["institution"])]
+    numbers = [view(e)["diplomaNumber"] for e in store.values()]
+    return render_template("issue.html", form=form, degrees=DEGREES, fields=DIPLOMA_FIELDS,
+                           accreditations=accs, issued_numbers=numbers,
+                           own_names=sorted(accounts.names_of(account["code"])),
+                           reset=any(a["state"] == "missing" for a in accs)), status
+
+
+def own_entry(tar_id: str) -> dict:
+    """A diploma of the signed-in university, or 404 (another institution's diplomas do not exist
+    for it, so their ids are not even confirmed)."""
+    entry = load_store().get(tar_id)
+    if not entry or not accounts.owns(entry.get("payload", {}), current_account()["code"]):
+        abort(404)
+    return entry
 
 
 SEARCH_FIELDS = ("holder", "diplomaNumber", "program", "faculty", "institution", "degree", "graduationDate")
 
 
 @app.route("/diplomas")
+@university_required
 def diplomas():
-    """Dashboard of issued diplomas, with search (q) and a status filter.
+    """Dashboard of the signed-in university's diplomas, with search (q) and a status filter.
     The page also filters live in the browser; these parameters make it work without JS."""
     q = request.args.get("q", "").strip()
     status = request.args.get("status", "all")
-    rows = sorted(((tar_id, view(e)) for tar_id, e in load_store().items()),
+    code = current_account()["code"]
+    rows = sorted(((tar_id, view(e)) for tar_id, e in load_store().items()
+                   if accounts.owns(e.get("payload", {}), code)),
                   key=lambda item: item[1]["issued_at"] or "", reverse=True)
     counts = {"all": len(rows),
               "valid": sum(1 for _, d in rows if d["status"] == "valid"),
@@ -207,6 +383,7 @@ def diplomas():
 
 
 @app.route("/issue", methods=["GET", "POST"])
+@university_required
 def issue():
     store = load_store()
     if request.method == "GET":
@@ -217,6 +394,10 @@ def issue():
     want_json = request.args.get("format") == "json" or \
         request.headers.get("Accept", "").startswith("application/json")
     form = {f: request.form.get(f, "").strip() for f in DIPLOMA_FIELDS}
+    # The institution is the signed-in account's, never what the form says.
+    account = current_account()
+    form["institution"] = account["institution"]
+    paper = " ".join(request.form.get("paperInstitution", "").split())  # read from the scanned paper
 
     def fail(errors: list, status: int):
         if want_json:
@@ -225,6 +406,9 @@ def issue():
             flash(e, "error")
         return render_issue(form, store, status)
 
+    if paper and not accounts.is_own_institution(paper, account["code"]):
+        return fail([f"This diploma was issued by {paper}. You are signed in as {account['institution']} "
+                     "and can only issue your own institution's diplomas."], 403)
     errors = validate(form, store)
     scan = request.files.get("scan")  # photo/scan of the paper diploma, if one was scanned
     scan_bytes = scan.read() if scan and scan.filename else b""
@@ -232,8 +416,12 @@ def issue():
         errors.append("The scanned file is not a photo (JPG or PNG).")
     if errors:
         return fail(errors, 400)
+    try:
+        acc = accreditation.check_for_issue(form["institution"], form["program"])
+    except accreditation.AccreditationError as exc:
+        return fail([str(exc)], 403)
 
-    payload = build_diploma(form)
+    payload = build_diploma(form, acc["id"])
     if not _registry_lock.acquire(blocking=False):
         return fail(["Another diploma is being issued right now. Wait a few seconds and try again."], 409)
     try:
@@ -276,9 +464,10 @@ def issue():
 
 
 @app.route("/diploma/<tar_id>.json")
+@university_required
 def diploma_json(tar_id):
     """The registered version 1, exactly as the employer receives it."""
-    entry = load_store().get(tar_id) or abort(404)
+    entry = own_entry(tar_id)
     number = view(entry)["diplomaNumber"] or "diploma"
     body = json.dumps(entry["payload"], indent=2, ensure_ascii=False)
     return Response(body, mimetype="application/json",
@@ -286,9 +475,10 @@ def diploma_json(tar_id):
 
 
 @app.route("/diploma/<tar_id>.pdf")
+@university_required
 def diploma_pdf(tar_id):
     """The digital diploma: what the graduate sends to an employer together with the TAR ID."""
-    entry = load_store().get(tar_id) or abort(404)
+    entry = own_entry(tar_id)
     d = view(entry)
     qr = APP_DIR / "static" / make_qr(tar_id)
     body = digital.make_pdf(entry["payload"], tar_id, d["checksum"], f"{base_url()}/verify/{tar_id}", qr)
@@ -298,9 +488,10 @@ def diploma_pdf(tar_id):
 
 
 @app.route("/diploma/<tar_id>/scan")
+@university_required
 def paper_scan(tar_id):
     """The scan of the paper diploma, kept in data/scans (private, not in git)."""
-    entry = load_store().get(tar_id) or abort(404)
+    entry = own_entry(tar_id)
     name = entry.get("scan")
     if not name or not (SCAN_DIR / name).is_file():
         abort(404)
@@ -308,8 +499,9 @@ def paper_scan(tar_id):
 
 
 @app.route("/diploma/<tar_id>")
+@university_required
 def diploma(tar_id):
-    entry = load_store().get(tar_id) or abort(404)
+    entry = own_entry(tar_id)
     d = view(entry)
     # The Registry is the source of truth for the latest version; the local copy is the fallback.
     live = None
@@ -320,15 +512,24 @@ def diploma(tar_id):
     except registry.RegistryError:
         pass
     qr = make_qr(tar_id)  # rebuilt each time: the laptop's Wi-Fi address can change
-    return render_template("diploma.html", tar_id=tar_id, d=d, live=live, qr=qr,
+    payload = entry.get("payload", {})
+    acc = None
+    if payload.get("accreditation"):
+        acc = accreditation.summary(accreditation.get(payload["accreditation"]))
+    revoked = d["status"] == "revoked" or (live and live["status"] == "revoked")
+    card = diploma_card(payload, tar_id, live["checksum"] if live else d["checksum"],
+                        live["version"] if live else len(d["versions"]), "revoked" if revoked else "valid", acc)
+    return render_template("diploma.html", tar_id=tar_id, d=d, live=live, qr=qr, card=card,
                            chain=chain_id(tar_id), just_issued=request.args.get("new") == "1",
                            verify_url=f"{base_url()}/verify/{tar_id}")
 
 
 @app.route("/revoke/<tar_id>", methods=["POST"])
+@university_required
 def revoke(tar_id):
+    own_entry(tar_id)
     store = load_store()
-    entry = store.get(tar_id) or abort(404)
+    entry = store[tar_id]
     if view(entry)["status"] == "revoked":
         flash("This diploma has already been revoked.", "error")
         return redirect(url_for("diploma", tar_id=tar_id))
@@ -374,6 +575,61 @@ def fmt_datetime(value):
     return f"{d.day} {d.strftime('%b %Y, %H:%M')}"
 
 
+# --- KAA (accreditation portal) ---
+# The Kosovo Accreditation Agency registers each accredited institution as a TAR and keeps the
+# trust list data/accreditations.json (see app/accreditation.py). Sign in as the KAA at /login.
+
+@app.route("/accreditation/login")
+def kaa_login():
+    """Old address of the KAA sign-in."""
+    return redirect(url_for("login", role="kaa"))
+
+
+@app.route("/accreditation", methods=["GET", "POST"])
+@kaa_required
+def accreditations():
+    form = {}
+    if request.method == "POST":
+        form = {k: " ".join(request.form.get(k, "").split())
+                for k in ("institution", "code", "decision", "validFrom", "validUntil")}
+        form["code"] = form["code"].upper()
+        form["programs_text"] = request.form.get("programs", "")
+        form["programs"] = accreditation.parse_programs(form["programs_text"])
+        errors = accreditation.validate(form)
+        if not errors:
+            try:
+                tar = accreditation.register(accreditation.build(form))
+                flash(f"{form['institution']} is now accredited. Its TAR ID goes into every diploma it issues: "
+                      f"{tar['id']}", "success")
+                return redirect(url_for("accreditations"))
+            except registry.RegistryError as exc:
+                errors = [str(exc)]
+        for e in errors:
+            flash(e, "error")
+    rows = accreditation.list_all()
+    return render_template("kaa.html", rows=rows, form=form, kaa_name=accreditation.KAA_NAME,
+                           reset=any(r["state"] == "missing" for r in rows),
+                           reset_hint=accreditation.RESET_HINT), (400 if request.method == "POST" else 200)
+
+
+@app.route("/accreditation/<tar_id>/revoke", methods=["POST"])
+@kaa_required
+def revoke_accreditation(tar_id):
+    if not accreditation.is_trusted(tar_id):
+        abort(404)
+    reason = " ".join(request.form.get("reason", "").split())
+    if not reason:
+        flash("Write the reason for revoking the accreditation.", "error")
+        return redirect(url_for("accreditations"))
+    try:
+        accreditation.revoke(tar_id, reason)
+        flash("Accreditation revoked. The institution can no longer issue diplomas; diplomas issued "
+              "before today stay authentic and show that the accreditation was revoked since.", "success")
+    except (accreditation.AccreditationError, registry.RegistryError) as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("accreditations"))
+
+
 # --- VERIFIER ---
 
 from app import institutions  # noqa: E402
@@ -391,13 +647,73 @@ def nicedate(value, short=False):
     return f"{d.day} {d.strftime('%b' if short else '%B')} {d.year}"
 
 
+def _uv_accreditation(result: dict, registered: dict):
+    """The KAA line of the UV layer, from what the verification found (or the TAR's own link)."""
+    if result["status"] == "not_accredited":
+        return "Not accredited by the KAA"
+    acc = (result.get("trust") or {}).get("accreditation")
+    if not acc and registered.get("accreditation"):
+        if not accreditation.is_trusted(registered["accreditation"]):
+            return "Not accredited by the KAA"
+        acc = accreditation.summary(accreditation.get(registered["accreditation"]))
+    if not acc:
+        return None if not registered.get("accreditation") else "KAA accreditation could not be checked"
+    return {"accredited": f"KAA · valid until {acc.get('validUntil')}",
+            "revoked": f"KAA accreditation revoked on {acc.get('revokedAt') or '—'}",
+            "expired": f"KAA accreditation expired on {acc.get('validUntil')}"}.get(
+                acc.get("state"), "KAA accreditation could not be checked")
+
+
+def build_uv(result: dict) -> dict:
+    """The hidden "UV" security layer of the result page. Built only from the TAR as the Registry
+    serves it, already checked against the smart contract by verify(); never from the uploaded PDF
+    or the printed diploma, so a forger cannot put anything into it. Public on-chain data only."""
+    if result["status"] == "error":
+        return None
+    if result["status"] == "not_found":
+        return {"state": "not_found", "tar_id": None, "checksum": None, "version": None,
+                "accreditation": None, "fields": {}, "revoked": None}
+    registered = result.get("registered")
+    history = result.get("history") or []
+    sums = result.get("chain_sums") or [h.get("checksum") for h in history]
+    base = {"tar_id": result["tar_id"], "checksum": (sums[-1] if sums else None),
+            "version": len(history) or None, "revoked": None}
+    if registered is None:
+        # the Registry's data did not match the smart contract: there is nothing trustworthy to show
+        return {**base, "state": "mismatch", "accreditation": None, "fields": {},
+                "note": "The Registry's copy does not match the blockchain"}
+    shown = result.get("diploma") or {}
+    clean = lambda v: "" if v is None else str(v).strip()  # noqa: E731
+    fields = {f: {"ok": clean(shown.get(f)) == clean(registered.get(f)), "chain": clean(registered.get(f))}
+              for f in DIPLOMA_FIELDS}
+    latest = result.get("latest_data") or {}
+    if latest.get("status") == "revoked":
+        state = "revoked"
+        base["revoked"] = {"date": (latest.get("revokedAt") or "")[:10],
+                           "reason": latest.get("revocationReason") or "no reason given"}
+    else:
+        state = "match" if all(v["ok"] for v in fields.values()) else "mismatch"
+    return {**base, "state": state, "accreditation": _uv_accreditation(result, registered), "fields": fields}
+
+
 def render_result(result: dict):
     diploma = result.get("diploma") or {}
     address = result.get("contract", "")
     explorer = os.getenv("EXPLORER_URL", "").rstrip("/")  # e.g. a testnet explorer; none for the local chain
     now = datetime.now()
+    card = None
+    # an uploaded diploma whose TAR id does not exist is still shown, so the UV lamp can show it is not on the chain
+    if diploma and result["status"] != "error":
+        state = {"tampered": "tampered", "revoked": "revoked", "not_found": "not_found",
+                 "not_accredited": "not_accredited"}.get(result["status"], "valid")
+        trust = result.get("trust") or {}
+        card = diploma_card(diploma, result["tar_id"], result.get("local_hash", ""),
+                            result.get("matched_version") or len(result.get("history", [])), state,
+                            trust.get("accreditation"))
     return render_template(
         "result.html",
+        card=card,
+        uv=build_uv(result) if card else None,
         inst=institutions.for_diploma(diploma),
         checked_at=f"{now.day} {now.strftime('%b %Y, %H:%M')}",
         tar_short=f"{result['tar_id'].rsplit(':', 1)[0]}:{address[:6]}…{address[-4:]}" if address else result["tar_id"],
@@ -434,7 +750,7 @@ def verify_form():
                 flash("Enter the verification ID.", "error")
                 return render_template("verify.html", tar_id=tar_id, payload="")
             result = verify.verify(tar_id, diploma)
-            if pdf_tar_id and pdf_tar_id != tar_id and result["status"] in ("valid", "revoked"):
+            if pdf_tar_id and pdf_tar_id != tar_id and result["status"] not in ("tampered", "not_found", "error"):
                 # The PDF and the TAR ID that came with it must belong together.
                 result.update(status="tampered", message=(
                     "This digital diploma does not belong to the verification ID that was entered "

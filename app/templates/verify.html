@@ -6,7 +6,7 @@
 <p class="lead">The diploma is canonicalised (JCS), hashed with SHA-256 and compared with the checksum stored in its smart contract on the blockchain.</p>
 
 <div class="split">
-  <form method="post" enctype="multipart/form-data" class="card" id="verify-form">
+  <form method="post" action="{{ url_for('verify_form') }}" enctype="multipart/form-data" class="card" id="verify-form">
     <h2>Diploma to check</h2>
     <p class="card__sub">Upload the digital diploma the candidate sent you, with its verification ID.</p>
     <label>Verification ID

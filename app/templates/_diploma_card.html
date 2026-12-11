@@ -1,0 +1,97 @@
+{# The digital diploma as a 3D card: tilts with the pointer or the phone, flips to the back.
+   Expects `card` from main.diploma_card(). Without JavaScript it is shown flat, and the back
+   opens with the "Show back" link (:target). The PDF (app/digital.py) stays flat and unchanged. #}
+{% set c = card %}
+{% set stamps = {'revoked': 'REVOKED', 'tampered': 'ALTERED', 'not_accredited': 'NOT ACCREDITED',
+                 'not_found': 'NOT REGISTERED'} %}
+<figure class="dc" data-state="{{ c.state }}" style="--seal-color: {{ c.color }}">
+  {% if uv %}
+  {# UV lamp (result page only): reveals what the blockchain says, see uv-lamp.js #}
+  <div class="uv-tools">
+    <button type="button" class="uv-toggle secondary" aria-pressed="false">🔦 Check with UV light</button>
+    <button type="button" class="uv-full ghost small" aria-pressed="false" hidden>Show the whole UV layer</button>
+    <span class="uv-hint" hidden>Move the light over the diploma · Esc turns it off</span>
+  </div>
+  {% endif %}
+  <div class="dc-stage">
+    <div class="dc-card" role="button" tabindex="0" aria-pressed="false"
+         aria-label="Diploma, press to see the back"
+         data-label-front="Diploma, press to see the back"
+         data-label-back="Back of the diploma with its QR code, press to see the front">
+
+      <div class="dc-face dc-front" id="dc-front-{{ c.uid }}">
+        <svg class="dc-guilloche" viewBox="0 0 400 283" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <defs>
+            <pattern id="dc-wave-{{ c.uid }}" width="36" height="14" patternUnits="userSpaceOnUse">
+              <path d="M0 7 Q9 0 18 7 T36 7" fill="none" stroke="#0B1F3A" stroke-width=".7"/>
+              <path d="M0 11 Q9 4 18 11 T36 11" fill="none" stroke="#0B1F3A" stroke-width=".4"/>
+            </pattern>
+          </defs>
+          <rect width="400" height="283" fill="url(#dc-wave-{{ c.uid }})"/>
+          <g fill="none" stroke="#0B1F3A" stroke-width=".6">
+            {% for i in range(18) %}<ellipse cx="200" cy="141" rx="120" ry="34" transform="rotate({{ i * 10 }} 200 141)"/>{% endfor %}
+          </g>
+        </svg>
+        <div class="dc-content">
+          <p class="dc-inst"><span data-field="institution">{{ c.institution }}</span></p>
+          {% if c.faculty %}<p class="dc-fac"><span data-field="faculty">{{ c.faculty }}</span></p>{% endif %}
+          <p class="dc-title">DIPLOMË</p>
+          <p class="dc-name"><span data-field="holder">{{ c.holder }}</span></p>
+          <p class="dc-program"><span data-field="program">{{ c.program }}</span> · <span data-field="degree">{{ c.degree }}</span> · <span data-field="grade">{{ c.grade }}</span></p>
+          <p class="dc-date">Graduated <span data-field="graduationDate">{{ c.graduationDate | nicedate }}</span></p>
+        </div>
+        <p class="dc-number">Nr. <span data-field="diplomaNumber">{{ c.diplomaNumber }}</span></p>
+        <div class="dc-seal" aria-hidden="true">
+          <span class="dc-seal__name">{{ c.seal }}</span>
+          <span class="dc-seal__check">✓</span>
+        </div>
+        <div class="dc-shine" aria-hidden="true"></div>
+        {% if c.state in stamps %}<div class="dc-stamp">{{ stamps[c.state] }}</div>{% endif %}
+        {% if uv %}
+        {# Built by the server from the TAR on the Registry/blockchain, never from the uploaded file. #}
+        <div class="uv-layer uv-layer--{{ uv.state }}" aria-hidden="true">
+          <div class="uv-pattern">{% for i in range(160) %}<span>{{ 'NOT ON THE BLOCKCHAIN' if uv.state == 'not_found' else 'DIPLOMACHECK ✓' }}</span>{% endfor %}</div>
+          <div class="uv-facts">
+            {% if uv.state == 'not_found' %}
+              <p class="uv-bad">NOT ON THE BLOCKCHAIN</p>
+              <p>No TAR exists with this verification ID</p>
+            {% else %}
+              <p>TAR {{ uv.tar_id }}</p>
+              {% if uv.checksum %}<p>SHA-256 {{ uv.checksum[:32] }}…</p>{% endif %}
+              {% if uv.version %}<p>v{{ uv.version }}</p>{% endif %}
+              {% if uv.accreditation %}<p>{{ uv.accreditation }}</p>{% endif %}
+              {% if uv.revoked %}<p class="uv-bad">REVOKED {{ uv.revoked.date }} · {{ uv.revoked.reason }}</p>{% endif %}
+              {% if uv.note %}<p class="uv-bad">{{ uv.note }}</p>{% endif %}
+            {% endif %}
+          </div>
+          {% for name, f in uv.fields.items() if not f.ok %}
+          <span class="uv-miss" data-for="{{ name }}">≠ blockchain: {{ f.chain or '(empty)' }}</span>
+          {% endfor %}
+        </div>
+        <div class="uv-ring" aria-hidden="true"></div>
+        {% endif %}
+      </div>
+
+      <div class="dc-face dc-back" id="dc-back-{{ c.uid }}">
+        <div class="dc-back__qr">
+          <img src="{{ url_for('static', filename=c.qr) }}" alt="QR code that opens the verification page">
+          <span>Scan to verify</span>
+        </div>
+        <dl class="dc-back__data">
+          <dt>Verification ID</dt><dd><code title="{{ c.tar_id }}">{{ c.tar_short }}</code></dd>
+          <dt>Checksum</dt><dd><code title="{{ c.checksum }}">{{ c.checksum_short }}</code></dd>
+          <dt>Version</dt><dd>{{ c.version }}</dd>
+          {% if c.accredited %}<dt>Accreditation</dt><dd class="{{ 'dc-ok' if c.accredited.ok else 'dc-bad' }}">{{ c.accredited.text }}</dd>{% endif %}
+        </dl>
+        <a class="dc-showfront" href="#dc-front-{{ c.uid }}">Show front</a>
+      </div>
+    </div>
+  </div>
+  <figcaption class="dc-caption">
+    <span class="dc-hint">Move the pointer over the diploma · click to see the back</span>
+    <button type="button" class="dc-tilt ghost small" hidden>Tilt with your phone</button>
+    <a class="dc-showback" href="#dc-back-{{ c.uid }}">Show back</a>
+  </figcaption>
+</figure>
+<script src="{{ static_v('js/diploma-3d.js') }}" defer></script>
+{% if uv %}<script src="{{ static_v('js/uv-lamp.js') }}" defer></script>{% endif %}

@@ -7,7 +7,9 @@ import os
 
 import requests
 
-RPC_URL = os.getenv("CHAIN_RPC_URL", "http://localhost:8545")
+# 127.0.0.1, not localhost: on Windows "localhost" tries IPv6 first and Ganache listens on
+# IPv4 only, which made every call wait about 2 seconds.
+RPC_URL = os.getenv("CHAIN_RPC_URL", "http://127.0.0.1:8545")
 TIMEOUT = 10
 
 # keccak256(signature)[:4], checked with web3_sha3 on Ganache
